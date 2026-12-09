@@ -999,6 +999,52 @@ function ConversasInner() {
     attachFile(new File([blob], `print-${Date.now()}.${ext}`, { type: blob.type }));
   };
 
+  // Arrastar arquivo do computador para a conversa anexa, como no WhatsApp Web
+  const [dragOver, setDragOver] = useState(false);
+  const dragDepth = useRef(0);
+  const isFileDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  // Soltar fora da área da conversa não pode abrir o arquivo numa aba nova
+  useEffect(() => {
+    const block = (e: DragEvent) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) e.preventDefault();
+    };
+    window.addEventListener("dragover", block);
+    window.addEventListener("drop", block);
+    return () => { window.removeEventListener("dragover", block); window.removeEventListener("drop", block); };
+  }, []);
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setDragOver(true);
+  };
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragOver(false);
+  };
+  const handleDrop = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragOver(false);
+    if (!selected) return;
+    if (selected.channel === "INSTAGRAM") {
+      alert("Envio de arquivos pelo Instagram ainda não está disponível no CRM.");
+      return;
+    }
+    const files = Array.from(e.dataTransfer.files);
+    if (!files.length) return;
+    if (files.length > 1) alert(`Você soltou ${files.length} arquivos. Por enquanto vai um por vez: anexei "${files[0].name}".`);
+    setNoteMode(false);
+    attachFile(files[0]);
+  };
+
   // Envia o anexo pendente com o texto digitado como legenda
   const sendPendingFile = () => {
     if (!selected || !pendingFile || sendingMedia) return;
@@ -1157,7 +1203,15 @@ function ConversasInner() {
 
   // ── Chat Panel ────────────────────────────────────────────────────────────
   const ChatPanel = selected ? (
-    <div className="flex-1 flex flex-col min-w-0 bg-gray-50 h-full">
+    <div className="relative flex-1 flex flex-col min-w-0 bg-gray-50 h-full"
+      onDragEnter={handleDragEnter} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
+      {dragOver && (
+        <div className="pointer-events-none absolute inset-2 z-40 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-400 bg-white/90 text-brand-700">
+          <Paperclip className="w-8 h-8" />
+          <p className="text-sm font-semibold">{isInstagram ? "Instagram ainda não aceita arquivos pelo CRM" : "Solte aqui para anexar"}</p>
+          {!isInstagram && <p className="text-xs text-gray-500">depois é só escrever a legenda (se quiser) e enviar</p>}
+        </div>
+      )}
       <div className="flex items-center justify-between px-4 py-3 bg-white border-b border-gray-200 shrink-0">
         <div className="flex items-center gap-2">
           <button onClick={() => setMobileView("list")} className="lg:hidden p-1.5 -ml-1 rounded-xl hover:bg-gray-100 text-gray-500">
