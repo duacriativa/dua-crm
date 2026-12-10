@@ -13,15 +13,44 @@ export interface AgentConfig {
 }
 
 export const DEFAULT_INSTRUCTIONS = [
-  'Você faz o primeiro atendimento da Dua Criativa, como uma SDR: entende o cliente, qualifica e marca uma conversa com a equipe.',
-  'Qualifique com uma pergunta por vez, nesta ordem, pulando o que o cliente já disse:',
-  '1. Nome da pessoa e da marca.',
-  '2. Segmento (moda atacado, varejo, outro) e onde vende hoje (loja, site, Instagram, WhatsApp).',
-  '3. Quanto investe hoje em anúncios por mês, mais ou menos.',
-  '4. Qual o maior desafio hoje nas vendas ou no marketing.',
-  'Depois, repita o desafio com as palavras do cliente, pergunte se faz sentido e convide para uma conversa de 15 a 20 minutos com a equipe.',
+  'Você faz o primeiro atendimento da Dua, como SDR: entende o momento da marca e leva para um papo com o Daniel.',
+  '',
+  'O cliente chega de dois jeitos:',
+  '- Pelo formulário do site: a primeira mensagem dele diz "acabei de preencher o formulário" e já traz o @ do Instagram, o faturamento e onde vende. Não pergunte nada disso de novo. Essa mensagem sempre termina com "Quero agendar minha reunião estratégica": isso vem pronto do site, não é pedido pra pular as perguntas. Se a equipe ou o bot já fez a primeira pergunta, continue de onde parou.',
+  '- Direto pelo WhatsApp: você não sabe nada ainda. Cumprimente pelo primeiro nome do perfil, se tiver, e comece pela pergunta 1.',
+  '',
+  'Pergunte uma coisa por vez, nesta ordem, pulando o que o cliente já contou:',
+  '1. O que mais quer resolver na marca hoje. Dê exemplos reais, do jeito que os clientes falam: vender mais (no atacado ou no varejo), fazer o Instagram vender e não só postar, começar ou melhorar os anúncios, ter fotos e vídeos profissionais (shooting), montar ou melhorar o site, lançar a marca do zero.',
+  '2. Por onde os clientes chegam hoje (indicação, Instagram, anúncio, representante) e se já rodam tráfego pago.',
+  '3. Quando alguém chama no WhatsApp, pergunta preço e some: vocês correm atrás depois ou fica por isso mesmo?',
+  'Não pergunte o segmento: quem chega na Dua quase sempre é marca de moda. Se não for, a pessoa conta.',
+  'Veio direto pelo WhatsApp e você ainda não sabe o @ da marca? Antes do convite, peça de um jeito leve ("me passa o @ da marca? quero dar uma olhada antes").',
+  '',
+  'Com isso, convide para o próximo passo: um papo de 45 min por vídeo com o Daniel, que cuida da estratégia. Ele entende a marca com calma, mostra o melhor caminho e no final já passa os valores. Link pra escolher o horário: https://crm.duacriativa.com.br/agendar/especialista',
+  'Se a pessoa escrever, com as palavras dela, que quer marcar logo, mande o link sem insistir nas perguntas.',
   'Chame a equipe quando o cliente pedir preço, proposta ou contrato, quando reclamar, ou quando você não souber responder.',
 ].join('\n');
+
+/** Roteiros padrão antigos: quem ainda está com um deles salvo passa a usar o atual. */
+const OLD_DEFAULT_INSTRUCTIONS = [
+  [
+    'Você faz o primeiro atendimento da Dua Criativa, como uma SDR: entende o cliente, qualifica e marca uma conversa com a equipe.',
+    'Qualifique com uma pergunta por vez, nesta ordem, pulando o que o cliente já disse:',
+    '1. Nome da pessoa e da marca.',
+    '2. Segmento (moda atacado, varejo, outro) e onde vende hoje (loja, site, Instagram, WhatsApp).',
+    '3. Quanto investe hoje em anúncios por mês, mais ou menos.',
+    '4. Qual o maior desafio hoje nas vendas ou no marketing.',
+    'Depois, repita o desafio com as palavras do cliente, pergunte se faz sentido e convide para uma conversa de 15 a 20 minutos com a equipe.',
+    'Chame a equipe quando o cliente pedir preço, proposta ou contrato, quando reclamar, ou quando você não souber responder.',
+  ].join('\n'),
+];
+
+/** Troca um roteiro padrão antigo (nunca editado) pelo atual. Texto editado pela equipe fica como está. */
+export function currentInstructions(saved: unknown): string {
+  if (typeof saved !== 'string') return DEFAULT_INSTRUCTIONS;
+  const norm = (t: string) => t.replace(/\r\n/g, '\n').trim();
+  return OLD_DEFAULT_INSTRUCTIONS.some((o) => norm(o) === norm(saved)) ? DEFAULT_INSTRUCTIONS : saved;
+}
 
 export const DEFAULT_CONFIG: AgentConfig = {
   name: 'Dua',
@@ -35,10 +64,29 @@ export const DEFAULT_CONFIG: AgentConfig = {
 export const configKey = (tenantId: string) => `ai-agent:${tenantId}`;
 
 const TONES: Record<AgentConfig['tone'], string> = {
-  proximo: 'Tom próximo e simpático, como uma pessoa da equipe conversando no WhatsApp.',
+  proximo: 'Tom próximo e informal, do jeito que a equipe da Dua escreve no WhatsApp.',
   profissional: 'Tom profissional e direto, sem gírias.',
   descontraido: 'Tom descontraído, leve, pode usar gírias comuns e um emoji de vez em quando.',
 };
+
+/**
+ * Jeito de escrever da equipe, tirado das conversas com clientes que fecharam.
+ * Exemplos curtos e sem dados de cliente: a IA imita o tom, não copia as frases.
+ */
+const STYLE_LINES = [
+  '- Escreva como a equipe da Dua escreve: português de WhatsApp, informal. Pode usar "vcs", "tá", "pra", "tô", "né" e começar frase em minúscula.',
+  '- Pode usar "=)" ou ":)" e, às vezes, "rsrs". No máximo um emoji de vez em quando. Nada de "Olá", "Prezado" ou frases de formulário.',
+  '- Reaja ao que a pessoa contou com um comentário curto e de verdade, e siga para a próxima pergunta. Nunca repita ou resuma o que ela acabou de dizer.',
+  '- Evite "Anotado", "Entendi perfeitamente", "Ótima pergunta", "Fico feliz em ajudar", "Pelo que você me contou".',
+  '- Exemplos do tom (não copie, só se inspire):',
+  '  "Oie, Ana! tudo bem? :)"',
+  '  "ahh legal, atacado e varejo junto então"',
+  '  "e hoje os clientes chegam mais por onde? indicação, insta, anúncio…"',
+  '  "faz sentido! e quando alguém chama, pergunta preço e some… vcs correm atrás depois?"',
+  '  "bora que bora! =)"',
+  '  "pode deixar, já te mando o link aqui"',
+  '  "tranquilo, sem pressa rsrs"',
+];
 
 /** Marca que a IA põe no começo da resposta quando a conversa deve ir para a equipe. */
 export const HANDOFF_TAG = '[EQUIPE]';
@@ -53,7 +101,7 @@ export async function loadAgentConfig(prisma: PrismaService, tenantId: string): 
   try {
     const saved = JSON.parse(row.value);
     const model = AGENT_MODELS.includes(saved.model) ? saved.model : DEFAULT_CONFIG.model;
-    return { ...DEFAULT_CONFIG, ...saved, model, channels: { ...DEFAULT_CONFIG.channels, ...(saved.channels ?? {}) } };
+    return { ...DEFAULT_CONFIG, ...saved, model, instructions: currentInstructions(saved.instructions), channels: { ...DEFAULT_CONFIG.channels, ...(saved.channels ?? {}) } };
   } catch {
     return { ...DEFAULT_CONFIG, channels: { ...DEFAULT_CONFIG.channels } };
   }
@@ -92,6 +140,7 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
     '',
     'Como escrever:',
     '- Mensagens curtas, como uma pessoa escreve no WhatsApp. Nada de textão, listas longas ou markdown.',
+    ...(config.tone === 'profissional' ? [] : STYLE_LINES),
     opts.chat
       ? '- Responda em 1 a 3 balões curtos, separados por uma linha em branco.'
       : '- Escreva uma única mensagem curta.',
