@@ -207,6 +207,14 @@ export class ConversationsService {
     return messages.reverse();
   }
 
+  /** Alguém da equipe está escrevendo: o cliente vê "digitando…" (só WhatsApp oficial). */
+  async typing(tenantId: string, conversationId: string) {
+    const conv = await this.prisma.conversation.findFirst({ where: { id: conversationId, tenantId }, select: { channel: true } });
+    if (!conv) throw new NotFoundException('Conversa não encontrada.');
+    if (conv.channel !== 'WHATSAPP') return { ok: false };
+    return { ok: await this.cloud.markRead(tenantId, conversationId, true) };
+  }
+
   async sendMessage(
     tenantId: string,
     conversationId: string,
@@ -228,6 +236,8 @@ export class ConversationsService {
       quotedExternalId = quotedContent = quotedType = undefined;
     } else {
       await this.ensureCloudConnected(tenantId);
+      // Check azul ao responder: o cliente vê que a mensagem dele foi lida
+      await this.cloud.markRead(tenantId, conversationId);
       ({ externalId } = await this.cloud.sendText(tenantId, this.cloudRecipient(conv), content, quotedExternalId));
     }
     const message = await this.prisma.message.create({

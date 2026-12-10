@@ -265,6 +265,32 @@ export class WhatsAppCloudService {
     }
   }
 
+  /**
+   * Marca como lida (check azul) a última mensagem do cliente nesta conversa e, com `typing`,
+   * mostra "digitando…" para ele (some quando a resposta chega ou em até 25 s).
+   * Nunca derruba o envio: se a Meta recusar, só registra.
+   */
+  async markRead(tenantId: string, conversationId: string, typing = false) {
+    const last = await this.prisma.message.findFirst({
+      where: { conversationId, direction: 'INBOUND', externalId: { startsWith: 'wamid.' } },
+      orderBy: { sentAt: 'desc' },
+      select: { externalId: true },
+    });
+    if (!last?.externalId) return false;
+    try {
+      await this.post(tenantId, 'messages', {
+        messaging_product: 'whatsapp',
+        status: 'read',
+        message_id: last.externalId,
+        ...(typing ? { typing_indicator: { type: 'text' } } : {}),
+      });
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`[WA Cloud] Não marcou como lida / digitando (${conversationId}): ${err.message}`);
+      return false;
+    }
+  }
+
   async sendText(tenantId: string, to: string, text: string, replyToExternalId?: string) {
     const body: any = {
       messaging_product: 'whatsapp',

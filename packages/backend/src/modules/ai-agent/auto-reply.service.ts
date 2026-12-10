@@ -168,7 +168,9 @@ export class AiAutoReplyService implements OnModuleDestroy {
       loadKnowledgeText(this.prisma, conv.tenantId),
     ]);
     const transcript = buildTranscript(recent, config.name);
-    const profile = conv.contact.name ? `\nNome no perfil do cliente: ${conv.contact.name} (pode não ser o nome real; confirme antes de usar).` : '';
+    const profile = conv.contact.name ? `\nNome no perfil do cliente: ${conv.contact.name} (use o primeiro nome com naturalidade; se parecer nome de loja ou apelido estranho, não use).` : '';
+    // "digitando…" enquanto a IA pensa a resposta
+    if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
     const { text, usage } = await callAgent({
       model: config.model,
       system: buildAgentSystem(config, knowledge, { chat: true }),
@@ -178,6 +180,8 @@ export class AiAutoReplyService implements OnModuleDestroy {
     const { bubbles, handoff, unknown } = parseAgentReply(text);
 
     for (const bubble of bubbles) {
+      // "digitando…" para o cliente enquanto a IA "escreve" (também marca a mensagem dele como lida)
+      if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
       await new Promise((r) => setTimeout(r, typingDelayMs(bubble)));
       // A equipe pode ter assumido enquanto a IA "digitava"
       const still = await this.prisma.aiConversation.findUnique({ where: { conversationId }, select: { active: true } });
