@@ -9,6 +9,7 @@ import {
   MapPin, Mail, AlertCircle, Upload, MessageCircle, CalendarClock, Sun, Moon,
 } from "lucide-react";
 import { aplicarTema, temaAtual, TEMA_EVENTO, type TemaId } from "@/lib/tema";
+import { playDing, setSoundEnabled, soundEnabled } from "@/lib/ding";
 import { useRouter } from "next/navigation";
 import { TemplatesManager } from "@/components/whatsapp/templates";
 import { BookingSettings, GoogleCalendarCard, startGoogleConnect } from "@/components/scheduling/booking-settings";
@@ -206,6 +207,8 @@ function Switch({ on, onClick, label }: { on: boolean; onClick: () => void; labe
 
 function TabNotificacoes() {
   const [catalog, setCatalog] = useState<{ key: string; label: string; sub: string }[]>([]);
+  const [sound, setSound] = useState(true);
+  useEffect(() => { setSound(soundEnabled()); }, []);
   const [prefs, setPrefs] = useState<NotifPrefs | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -286,6 +289,18 @@ function TabNotificacoes() {
               </div>
             );
           })}
+
+          <h3 className="text-sm font-bold text-foreground pt-4">Neste navegador</h3>
+          <div className="surface-card flex items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">Som de mensagem nova</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Toca um aviso curto quando um cliente escreve, com a tela Conversas aberta. Vale só para este navegador.</p>
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              <button onClick={() => playDing()} className="text-xs font-medium text-brand-600 hover:underline">Testar</button>
+              <Switch on={sound} onClick={() => { setSoundEnabled(!sound); setSound(!sound); }} label="Som de mensagem nova" />
+            </div>
+          </div>
 
           <h3 className="text-sm font-bold text-foreground pt-4">Horário de silêncio</h3>
           <div className="surface-card p-4 space-y-3">

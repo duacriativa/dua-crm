@@ -43,7 +43,7 @@ export class ConversationsService {
     tenantId: string,
     filters?: {
       status?: string; search?: string; page?: number; limit?: number;
-      channel?: string; unread?: boolean; sort?: string;
+      channel?: string; unread?: boolean; sort?: string; waiting?: boolean;
     },
   ) {
     const page = filters?.page ?? 1;
@@ -67,6 +67,11 @@ export class ConversationsService {
     where.status = status ?? { not: 'ARCHIVED' };
 
     if (filters?.unread) where.messages = { some: { direction: 'INBOUND', readAt: null } };
+    // "Esperando": a última mensagem é do cliente (ninguém respondeu ainda). Concluídas e ignoradas ficam de fora.
+    if (filters?.waiting) {
+      where.id = { in: await this.waitingIds(tenantId) };
+      if (!status) where.status = { in: ['OPEN', 'IN_PROGRESS'] };
+    }
 
     if (filters?.search) {
       where.contact = {
@@ -104,6 +109,7 @@ export class ConversationsService {
       : [];
     const unreadByConv = new Map(unread.map((u) => [u.conversationId, u._count._all]));
     const lastByConv = await this.lastMessages(conversations.map((c) => c.id));
+    const waitingByConv = await this.waitingSince(conversations.map((c) => c.id));
 
     const convsWithMeta = conversations.map((conv) => ({
       ...conv,
@@ -113,9 +119,44 @@ export class ConversationsService {
       isGroup: conv.externalId?.endsWith('@g.us'),
       lastMessage: lastByConv.get(conv.id) ?? null,
       unreadCount: unreadByConv.get(conv.id) ?? 0,
+      // Desde quando o cliente espera resposta (null = a última mensagem é da equipe, do bot ou da IA)
+      waitingSince: waitingByConv.get(conv.id) ?? null,
     }));
 
     return { conversations: convsWithMeta, total, unreadTotal, page, limit };
+  }
+
+  /**
+   * Para as conversas em que a última mensagem é do cliente: a primeira mensagem dele depois da
+   * última resposta (equipe, bot ou IA). É dali que conta a espera das etiquetas de urgência.
+   */
+  private async waitingSince(conversationIds: string[]): Promise<Map<string, Date>> {
+    if (!conversationIds.length) return new Map();
+    const rows = await this.prisma.$queryRaw<{ conversationId: string; since: Date | null }[]>`
+      SELECT c.id AS "conversationId",
+        (SELECT MIN(i."sentAt") FROM "Message" i
+          WHERE i."conversationId" = c.id AND i.direction = 'INBOUND'
+            AND i."sentAt" > COALESCE(
+              (SELECT MAX(o."sentAt") FROM "Message" o WHERE o."conversationId" = c.id AND o.direction = 'OUTBOUND'),
+              'epoch'::timestamp)) AS since
+      FROM unnest(${conversationIds}::text[]) AS c(id)
+      CROSS JOIN LATERAL (
+        SELECT direction FROM "Message" WHERE "conversationId" = c.id ORDER BY "sentAt" DESC LIMIT 1
+      ) last
+      WHERE last.direction = 'INBOUND'`;
+    return new Map(rows.filter((r) => r.since).map((r) => [r.conversationId, r.since as Date]));
+  }
+
+  /** Conversas abertas da empresa em que a última mensagem é do cliente (para o filtro "Esperando"). */
+  private async waitingIds(tenantId: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT c.id FROM "Conversation" c
+      CROSS JOIN LATERAL (
+        SELECT direction FROM "Message" WHERE "conversationId" = c.id ORDER BY "sentAt" DESC LIMIT 1
+      ) last
+      WHERE c."tenantId" = ${tenantId} AND c.status IN ('OPEN', 'IN_PROGRESS') AND last.direction = 'INBOUND'
+        AND (c."externalId" IS NULL OR c."externalId" NOT LIKE '%@g.us')`;
+    return rows.map((r) => r.id);
   }
 
   /**

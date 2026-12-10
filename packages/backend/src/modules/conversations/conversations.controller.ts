@@ -20,8 +20,10 @@ export class ConversationsController {
     @Query('channel') channel?: string,
     @Query('unread') unread?: string,
     @Query('sort') sort?: string,
+    @Query('waiting') waiting?: string,
   ) {
     return this.conversationsService.findAll(req.user.tenantId, {
+      waiting: waiting === '1' || waiting === 'true',
       status,
       search,
       channel,
