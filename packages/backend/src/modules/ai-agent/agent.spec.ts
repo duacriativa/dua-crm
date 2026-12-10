@@ -182,3 +182,27 @@ describe('não repetir mensagem', () => {
     assert.ok(sys.includes('Cumprimente só na sua primeira resposta'));
   });
 });
+
+import { stripScriptTalk, parseAgentReply as parseReply2 } from './agent-context';
+
+describe('não citar o roteiro', () => {
+  it('tira "Na pergunta 3 do roteiro:"', () => {
+    const t = 'Entendi, o orgânico já traz gente. Na pergunta 3 do roteiro: quando alguém chama no WhatsApp, pergunta preço e some, vcs correm atrás depois?';
+    const out = stripScriptTalk(t);
+    assert.ok(!/roteiro|pergunta 3/i.test(out), out);
+    assert.ok(out.includes('quando alguém chama no WhatsApp'));
+  });
+  it('tira "seguindo o roteiro" e deixa o resto', () => {
+    assert.equal(stripScriptTalk('seguindo o roteiro, me conta: vcs rodam anúncio?'), 'me conta: vcs rodam anúncio?');
+  });
+  it('não mexe em texto normal', () => {
+    assert.equal(stripScriptTalk('ahh legal, atacado e varejo junto então'), 'ahh legal, atacado e varejo junto então');
+  });
+  it('vale no parse da resposta', () => {
+    const { bubbles } = parseReply2('faz sentido!\n\nPergunta 3: vcs correm atrás de quem some?');
+    assert.deepEqual(bubbles, ['faz sentido!', 'vcs correm atrás de quem some?']);
+  });
+  it('a regra está no prompt', () => {
+    assert.ok(buildAgentSystem(DEFAULT_CONFIG, '', { chat: true }).includes('Nunca mencione roteiro'));
+  });
+});
