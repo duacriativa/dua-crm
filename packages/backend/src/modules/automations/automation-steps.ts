@@ -17,7 +17,8 @@ export type AutomationStep = { id?: string; name?: string; pos?: StepPos } & (
   // `buttons`: botões de resposta rápida do template enviado antes; cada um pode desviar para um passo.
   // Qualquer outra resposta segue por onReply. Sem onTimeout → encerra.
   // classifyOrigin: a pergunta foi "como conheceu a Dua?" — lê a resposta escrita e grava a origem do contato.
-  | ({ type: 'wait_reply'; captureInstagram?: boolean; classifyOrigin?: boolean; timeoutSeconds?: number; buttons?: { title: string; goto?: StepTarget }[]; onReply?: StepTarget; onTimeout?: StepTarget } & Align)
+  // captureName: a pergunta foi "como posso te chamar?" — lê o nome da resposta e grava no contato.
+  | ({ type: 'wait_reply'; captureInstagram?: boolean; captureName?: boolean; classifyOrigin?: boolean; timeoutSeconds?: number; buttons?: { title: string; goto?: StepTarget }[]; onReply?: StepTarget; onTimeout?: StepTarget } & Align)
   | { type: 'send_text'; text: string }
   | {
       type: 'send_template';
@@ -42,6 +43,7 @@ export type AutomationStep = { id?: string; name?: string; pos?: StepPos } & (
   | { type: 'check_origin'; onKnown?: StepTarget; onUnknown?: StepTarget } // já sabemos de onde o contato veio?
   | { type: 'set_origin'; origin: LeadOrigin; source?: string } // grava a origem (ex.: resposta de um botão)
   | { type: 'check_instagram'; onKnown?: StepTarget; onUnknown?: StepTarget } // o contato já tem @ gravado?
+  | { type: 'check_name'; onKnown?: StepTarget; onUnknown?: StepTarget } // o nome do contato é confiável (formulário ou já perguntado)?
   | { type: 'goto'; target: StepTarget }
   | { type: 'end' }
   // Reunião (gatilho "Reunião agendada"): espera até `seconds` antes/depois do início.
@@ -272,7 +274,7 @@ export function looksLikeCandidate(type: string, content: string | null | undefi
 /** Id do bloco de quem recusou o lembrete: agradece, marca e encerra. */
 export const DECLINED_STEP = 'recusou';
 
-export const STEP_TYPES = ['wait', 'wait_reply', 'send_text', 'send_template', 'send_buttons', 'move_stage', 'add_tag', 'notify', 'check_origin', 'check_instagram', 'set_origin', 'goto', 'end', 'wait_booking', 'wait_payment', ...MEETING_STEPS];
+export const STEP_TYPES = ['wait', 'wait_reply', 'send_text', 'send_template', 'send_buttons', 'move_stage', 'add_tag', 'notify', 'check_origin', 'check_instagram', 'check_name', 'set_origin', 'goto', 'end', 'wait_booking', 'wait_payment', ...MEETING_STEPS];
 
 /** Espera pelo agendamento sem prazo configurado: 2 dias. */
 export const DEFAULT_BOOKING_TIMEOUT_S = 2 * 24 * 3600;
@@ -301,7 +303,8 @@ const newId = () => `s${Math.random().toString(36).slice(2, 8)}`;
  */
 export function sanitizeSteps(input: any, strict = true): AutomationStep[] {
   if (!Array.isArray(input) || input.length === 0) throw new Error('O bot precisa de pelo menos um passo.');
-  if (input.length > 40) throw new Error('Máximo de 40 passos.');
+  // A pré-qualificação do WhatsApp já passa de 40 (com os blocos de link, recusa e nome)
+  if (input.length > 60) throw new Error('Máximo de 60 passos.');
   const secs = (v: any, max: number) => {
     const n = Math.round(Number(v));
     if (!Number.isFinite(n) || n < 0 || n > max) throw new Error('Tempo de espera inválido.');
@@ -357,6 +360,7 @@ export function sanitizeSteps(input: any, strict = true): AutomationStep[] {
           ...base,
           type: 'wait_reply',
           ...(s.captureInstagram ? { captureInstagram: true } : {}),
+          ...(s.captureName ? { captureName: true } : {}),
           ...(s.classifyOrigin ? { classifyOrigin: true } : {}),
           ...(s.timeoutSeconds ? { timeoutSeconds: secs(s.timeoutSeconds, 90 * 24 * 3600) } : {}),
           ...align(s),
@@ -430,6 +434,8 @@ export function sanitizeSteps(input: any, strict = true): AutomationStep[] {
         return { ...base, type: 'check_origin', ...opt('onKnown', s.onKnown), ...opt('onUnknown', s.onUnknown) };
       case 'check_instagram':
         return { ...base, type: 'check_instagram', ...opt('onKnown', s.onKnown), ...opt('onUnknown', s.onUnknown) };
+      case 'check_name':
+        return { ...base, type: 'check_name', ...opt('onKnown', s.onKnown), ...opt('onUnknown', s.onUnknown) };
       case 'set_origin': {
         if (!LEAD_ORIGINS.includes(s.origin)) throw new Error('Escolha a origem do contato.');
         const source = String(s.source ?? '').trim().toLowerCase().slice(0, 40);
@@ -601,4 +607,110 @@ export function extractInstagramHandle(text: string): string | null {
   if (at) return clean(at[1]);
   if (!/^[a-z0-9._]{3,30}$/i.test(t) || !/[a-z]/i.test(t) || /\.(com|net|org|br|store)(\.|$)/i.test(t)) return null;
   return NOT_A_HANDLE.has(t.toLowerCase()) ? null : clean(t);
+}
+
+/** Início da nota que o bot grava ao saber o nome; também marca o nome como confirmado. */
+export const NAME_NOTE_PREFIX = 'Nome informado pelo bot:';
+
+/**
+ * O nome do contato é confiável sem perguntar? Veio do formulário do site (e-mail, modelo de venda,
+ * faturamento ou etiqueta "trafego-pago"). O nome do perfil do WhatsApp/Instagram não conta:
+ * costuma ser apelido, marca ou @ ("silvatecoo", "MODA CRM PLUS feminina").
+ */
+export function nameFromForm(c: { email?: string | null; saleModel?: string | null; monthlyRevenue?: string | null; tags?: string[] | null }) {
+  return !!(c.email?.trim() || c.saleModel?.trim() || c.monthlyRevenue?.trim() || c.tags?.includes('trafego-pago'));
+}
+
+const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** Palavras que não são nome: resposta que contém uma delas não é "só o nome". */
+const NOT_A_NAME = new Set(`
+  oi ola opa oie oii eai ei hey bom boa dia tarde noite tudo bem sim nao ok okay beleza blz certo claro obrigado obrigada valeu
+  pode podem quero queria gostaria preciso quanto custa preco valor valores orcamento informacao informacoes duvida ajuda
+  instagram insta ig anuncio anuncios google chatgpt chat gpt ia tiktok facebook face site indicacao indicaram amigo amiga
+  vi vim no na nos nas pelo pela por pra pro para com sem um uma uns umas o a os as e ou mas que qual quem como onde quando porque pq
+  eu voce voces vc vcs ele ela eles elas meu minha nosso nossa seu sua aqui ali la isso esse essa este esta
+  marca loja moda store shop oficial boutique atelie confeccoes confeccao modas roupas acessorios brand
+  nome chamo chama sou e ja ainda agora depois hoje ontem amanha sei talvez
+  audio imagem foto video figurinha documento
+`.trim().split(/\s+/));
+
+/** Partículas que podem ficar no meio de um nome ("Ana de Souza"). */
+const NAME_PARTICLES = new Set(['de', 'da', 'do', 'dos', 'das', 'e']);
+
+/** Frases que apresentam o nome: "me chamo Ana", "meu nome é Ana", "pode me chamar de Ana", "sou a Ana". */
+const NAME_INTRO = /(?:^|[\s,.!])(?:me chamo|meu nome (?:e|eh)|pode(?:s)? me chamar de|podem me chamar de|me chama de|me chamam de|(?:eu )?sou (?:o |a )?|aqui (?:e|eh) (?:o |a )?|(?:e|eh) (?:o |a ))\s*([^\n,.!?;:()]+)/;
+
+const GREETING = /^(?:(?:oi+e?|ola|opa|eai|ei|hey|bom dia|boa tarde|boa noite|tudo bem|tudo bom)[\s,.!?]*)+/;
+
+/**
+ * Nome da pessoa numa resposta à pergunta "como posso te chamar?". Aceita "Ana", "ana paula",
+ * "Oi! Me chamo Ana", "Pode me chamar de Ju 😊". Frase que não é nome ("Vi no Instagram",
+ * "quanto custa?") → null, e o bot não grava nada. Devolve com maiúsculas ("Ana Paula").
+ */
+export function extractPersonName(text: string | null | undefined): string | null {
+  const raw = String(text ?? '').replace(/[\p{Extended_Pictographic}‍️]/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (!raw || raw.length > 80 || /^\[.*\]$/.test(raw) || /\d|@|https?:/.test(raw)) return null;
+  // Trabalha no texto sem acento, mas devolve as letras originais (mesmo tamanho: NFC → sem marcas)
+  const orig = raw.normalize('NFC');
+  const plain = norm(orig);
+  if (plain.length !== orig.length) return null;
+
+  let start = 0;
+  const intro = plain.match(NAME_INTRO);
+  if (intro && intro.index !== undefined) start = plain.indexOf(intro[1], intro.index);
+  else {
+    const g = plain.match(GREETING);
+    if (g) start = g[0].length;
+  }
+  const rest = orig.slice(start);
+  const piece = rest.split(/[\n,.!?;:()]/)[0].trim();
+  // Sem frase de apresentação, a resposta inteira tem de ser só o nome
+  if (!intro && piece.length !== rest.replace(/[\s.!?]+$/, '').trim().length) return null;
+
+  const words = piece.split(' ').filter(Boolean);
+  if (!words.length || words.length > 4) return null;
+  if (!words.every((w) => /^[\p{L}][\p{L}'-]*$/u.test(w))) return null;
+  const first = norm(words[0]);
+  if (first.length < 2 || NOT_A_NAME.has(first) || NAME_PARTICLES.has(first)) return null;
+  if (words.some((w, k) => k > 0 && !NAME_PARTICLES.has(norm(w)) && NOT_A_NAME.has(norm(w)))) return null;
+  if (NAME_PARTICLES.has(norm(words[words.length - 1]))) return null;
+  // Tudo em maiúsculas com mais de uma palavra parece marca ("MODA CRM PLUS")
+  if (words.length > 1 && words.every((w) => w.length > 1 && w === w.toUpperCase())) return null;
+
+  return words
+    .map((w) => (NAME_PARTICLES.has(norm(w)) ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase()))
+    .join(' ');
+}
+
+/** Variáveis dos textos: {{nome}}, {{primeiro_nome}} e as extras (canal_venda, faturamento, respostas…). */
+export function varsOf(name: string | null, phone: string | null, extra: Record<string, string> = {}): Record<string, string> {
+  const clean = (name || '').trim();
+  // Contato criado pelo WhatsApp sem nome fica com o número como nome
+  const real = clean && clean !== phone && !/^\+?[\d\s()-]+$/.test(clean) ? clean : '';
+  const first = real.split(/\s+/)[0] || '';
+  const cap = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : '';
+  return { nome: real || 'você', primeiro_nome: cap || 'você', ...extra };
+}
+
+/**
+ * Preenche as variáveis conhecidas. A linha com uma variável vazia sai do texto
+ * (ex.: "Vi aqui que vocês vendem {{canal_venda}}." some quando o form não trouxe o modelo).
+ */
+export function fillVars(text: string, vars: Record<string, string>) {
+  return (text || '')
+    // Nome vazio de propósito (ainda não confirmado): tira o nome e a vírgula antes, sem apagar a linha
+    .replace(/(,\s*|\s+)?\{\{\s*(primeiro_nome|nome)\s*\}\}/gi, (all, _pre, k) => (vars[String(k).toLowerCase()] === '' ? '' : all))
+    .split('\n')
+    .flatMap((line) => {
+      let empty = false;
+      const out = line.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, k) => {
+        const key = String(k).toLowerCase();
+        if (!(key in vars)) return all;
+        if (!vars[key]) empty = true;
+        return vars[key];
+      });
+      return empty ? [] : [out];
+    })
+    .join('\n');
 }

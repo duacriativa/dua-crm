@@ -1,7 +1,7 @@
 // Teste do "pular as perguntas e mandar o link": `npm run test:bots`
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { STEP_TYPES, bookingLinkStep, declinedReply, extractInstagramHandle, dueReminder, sanitizeSteps, waitPlan, waitReplyTarget, wantsBookingLink, looksLikeCandidate, originFromAnswer } from './automation-steps';
+import { STEP_TYPES, bookingLinkStep, declinedReply, extractInstagramHandle, dueReminder, sanitizeSteps, waitPlan, waitReplyTarget, wantsBookingLink, looksLikeCandidate, originFromAnswer, extractPersonName, nameFromForm, fillVars, varsOf } from './automation-steps';
 
 test('entende pedido do link', () => {
   for (const t of [
@@ -159,4 +159,51 @@ test('descobre a origem pela resposta aberta', () => {
 test('pergunta de origem mantém classifyOrigin', () => {
   const steps = sanitizeSteps([{ id: 'espera', type: 'wait_reply', classifyOrigin: true, timeoutSeconds: 3600 }] as any);
   assert.equal((steps[0] as any).classifyOrigin, true);
+});
+
+test('lê o nome da resposta a "como posso te chamar?"', () => {
+  const cases: [string, string][] = [
+    ['Ana', 'Ana'], ['ana paula', 'Ana Paula'], ['ANA', 'Ana'], ['Me chamo Juliana', 'Juliana'],
+    ['Oi! Meu nome é Carla Souza', 'Carla Souza'], ['Pode me chamar de Ju 😊', 'Ju'], ['sou a Bia, da Elegance', 'Bia'],
+    ['Oi, tudo bem? Sou o Rafael', 'Rafael'], ['Ana de Souza', 'Ana de Souza'], ['Boa tarde! Fernanda', 'Fernanda'],
+    ['Aqui é a Patrícia', 'Patrícia'], ['joão.', 'João'],
+  ];
+  for (const [t, want] of cases) assert.equal(extractPersonName(t), want, t);
+});
+
+test('não grava como nome o que não é nome', () => {
+  for (const t of [
+    'Instagram', 'Vi no Instagram', 'quanto custa?', 'oi', 'Bom dia', 'MODA CRM PLUS feminina', 'silvatecoo1', '@silvatecoo',
+    'Quero saber o valor da gestão de tráfego', 'sim', '[áudio]', 'https://instagram.com/x', 'Loja Elegance', 'sou da marca X',
+  ]) assert.equal(extractPersonName(t), null, t);
+});
+
+test('nome confiável só quando veio do formulário', () => {
+  assert.equal(nameFromForm({ email: 'a@b.com' }), true);
+  assert.equal(nameFromForm({ tags: ['trafego-pago'] }), true);
+  assert.equal(nameFromForm({ saleModel: 'Loja física + online' }), true);
+  assert.equal(nameFromForm({ email: null, tags: ['marca existente'] }), false);
+});
+
+test('nome não confirmado sai da mensagem sem apagar a linha', () => {
+  const vars = { ...varsOf('MODA CRM PLUS feminina', '+5511960236937'), nome: '', primeiro_nome: '' };
+  assert.equal(fillVars('Oi, {{primeiro_nome}}! Aqui é a Duda, da Dua 💜', vars), 'Oi! Aqui é a Duda, da Dua 💜');
+  assert.equal(fillVars('Só mais uma coisinha, {{primeiro_nome}}: qual é o @?', vars), 'Só mais uma coisinha: qual é o @?');
+  assert.equal(fillVars('Obrigada, {{primeiro_nome}}! 💜\n\nE como você chegou?', vars), 'Obrigada! 💜\n\nE como você chegou?');
+  // Com nome: igual a antes
+  assert.equal(fillVars('Oi, {{primeiro_nome}}!', varsOf('ana paula', null)), 'Oi, Ana!');
+  // Outra variável vazia continua tirando a linha
+  assert.equal(fillVars('Oi!\nVi que vocês vendem {{canal_venda}}.', { canal_venda: '' }), 'Oi!');
+});
+
+test('passo "Já sabemos o nome?" e captureName passam na validação', () => {
+  assert.ok(STEP_TYPES.includes('check_name'));
+  const steps = sanitizeSteps([
+    { id: 'tem', type: 'check_name', onUnknown: 'espera' },
+    { id: 'pede', type: 'send_text', text: 'Como posso te chamar?' },
+    { id: 'espera', type: 'wait_reply', captureName: true, timeoutSeconds: 3600 },
+  ] as any);
+  assert.equal(steps[0].type, 'check_name');
+  assert.equal((steps[0] as any).onUnknown, 'espera');
+  assert.equal((steps[2] as any).captureName, true);
 });

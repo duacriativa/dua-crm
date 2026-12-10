@@ -9,6 +9,7 @@ import { askClaude } from '../contacts/claude';
 import {
   AutomationConditions, AutomationStep, DEFAULT_BOOKING_TIMEOUT_S, DEFAULT_MEETING_STATUS_TIMEOUT_S, MEETING_LATE_GRACE_MS, Reminder, StepTarget, WINDOW_MS,
   CANDIDATE_REPLY, DECLINED_STEP, NEW_CONTACT_MS, bookingLinkStep, businessHours, declinedReply, dueReminder, giveUpAfter, meetingWaitAt, originFromAnswer, AI_ORIGINS, originFromText, originLabel, salesChannelPhrase, sameAnswer, waitPlan, waitReplyTarget, waitUntil, wantsBookingLink, extractInstagramHandle,
+  extractPersonName, nameFromForm, NAME_NOTE_PREFIX, fillVars, varsOf,
 } from './automation-steps';
 
 const ACTIVE = ['RUNNING', 'WAITING_REPLY'];
@@ -35,7 +36,7 @@ type RunWithBot = {
   id: string; tenantId: string; contactId: string; conversationId: string | null; status: string; stepIndex: number; startedAt: Date;
   remindersSent?: number; meetingId?: string | null; automation: { actions: any };
 };
-type RunRef = { id: string; tenantId: string; contactId: string; conversationId: string | null; startedAt: Date; meetingId: string | null };
+type RunRef = { id: string; tenantId: string; contactId: string; conversationId: string | null; startedAt: Date; meetingId: string | null; automation?: { actions: any } };
 
 const stepsOf = (actions: any) => (Array.isArray(actions) ? actions : []) as AutomationStep[];
 
@@ -469,7 +470,14 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
       await this.saveAnsweredOrigin(run, answer, conversationId)
         .catch((err) => this.logger.warn(`[Bots] Não gravou a origem da sessão ${run.id}: ${err.message}`));
     }
-    const toReminder = skip < 0 && !handle && !!run.remindersSent && (await this.lastBotWasTemplate(conversationId));
+    // Passo que pergunta o nome: grava no contato e guarda o nome antigo (perfil/marca) numa nota
+    const named = skip < 0 && current?.type === 'wait_reply' && current.captureName && !tappedButton
+      ? await this.saveAnsweredName(run, answer, conversationId).catch((err) => {
+          this.logger.warn(`[Bots] Não gravou o nome da sessão ${run.id}: ${err.message}`);
+          return null;
+        })
+      : null;
+    const toReminder = skip < 0 && !handle && !named && !!run.remindersSent && (await this.lastBotWasTemplate(conversationId));
     // Recusou o lembrete ("Agora não"): encerra pelo bloco "recusou" (sem ele, só encerra). Nunca pergunta de novo.
     const declined = toReminder && !run.meetingId && !tappedButton && declinedReply(answer);
     if (declined) this.logger.log(`[Bots] Sessão ${run.id}: recusou o lembrete, encerrando`);
@@ -509,6 +517,59 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
         content: `Como conheceu a Dua: "${text.slice(0, 300)}" → ${label}`,
       },
     });
+  }
+
+  /**
+   * Nome lido da resposta a "como posso te chamar?" (regra; se não der, a IA). Grava em `name` e cria a nota
+   * "Nome informado pelo bot: …", que também marca o nome como confirmado. Não é nome → não grava nada.
+   */
+  private async saveAnsweredName(run: { id: string; tenantId: string; contactId: string }, answer: string, conversationId: string | null) {
+    const text = String(answer ?? '').trim();
+    if (!text || /^\[.*\]$/.test(text)) return null; // áudio, figurinha, documento…
+    const name = extractPersonName(text) ?? (await this.nameByAi(text));
+    if (!name) {
+      this.logger.log(`[Bots] Sessão ${run.id}: a resposta não parece um nome, segue sem gravar`);
+      return null;
+    }
+    const contact = await this.prisma.contact.findFirst({ where: { id: run.contactId, tenantId: run.tenantId }, select: { name: true } });
+    if (!contact) return null;
+    const before = (contact.name || '').trim();
+    if (before !== name) await this.prisma.contact.update({ where: { id: run.contactId }, data: { name } });
+    await this.prisma.activity.create({
+      data: {
+        tenantId: run.tenantId, contactId: run.contactId, conversationId, type: 'NOTE', authorName: 'Bot',
+        content: `${NAME_NOTE_PREFIX} ${name}${before && before !== name ? ` (antes: ${before.slice(0, 120)})` : ''}`,
+      },
+    });
+    return name;
+  }
+
+  /** Resposta que a regra não leu como nome: a IA devolve só o nome ou "nenhum" (falha = sem nome). */
+  private async nameByAi(text: string) {
+    if (!process.env.ANTHROPIC_API_KEY || text.length > 200) return null;
+    try {
+      const out = await askClaude({
+        system: 'Perguntaram a um cliente no WhatsApp "como posso te chamar?". Responda só com o nome (ou apelido) que a pessoa '
+          + 'deu para ser chamada, sem pontuação. Se a mensagem não traz o nome de uma pessoa (ex.: nome de marca, pergunta, outro assunto), responda: nenhum',
+        prompt: text.slice(0, 200),
+        maxTokens: 15,
+        timeoutMs: 15000,
+      });
+      return /^nenhum/i.test(out.trim()) ? null : extractPersonName(out.trim());
+    } catch (err: any) {
+      this.logger.warn(`[Bots] IA não leu o nome: ${err.message}`);
+      return null;
+    }
+  }
+
+  /** O nome do contato é confiável? Veio do formulário ou o bot já perguntou e gravou. */
+  private async nameKnown(tenantId: string, contact: { id: string; email?: string | null; saleModel?: string | null; monthlyRevenue?: string | null; tags?: string[] | null }) {
+    if (nameFromForm(contact)) return true;
+    const note = await this.prisma.activity.findFirst({
+      where: { tenantId, contactId: contact.id, type: 'NOTE', authorName: 'Bot', content: { startsWith: NAME_NOTE_PREFIX } },
+      select: { id: true },
+    });
+    return !!note;
   }
 
   /** Resposta que nenhuma palavra classificou: pede para a IA escolher uma categoria (falha = sem origem). */
@@ -721,6 +782,16 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
         if (step.type === 'check_instagram') {
           const c = await this.prisma.contact.findUnique({ where: { id: run.contactId }, select: { instagramHandle: true } });
           i = indexOf(steps, c?.instagramHandle?.trim() ? step.onKnown : step.onUnknown, i);
+          if (i !== END) await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepIndex: i } });
+          continue;
+        }
+
+        if (step.type === 'check_name') {
+          const c = await this.prisma.contact.findFirst({
+            where: { id: run.contactId, tenantId: run.tenantId },
+            select: { id: true, email: true, saleModel: true, monthlyRevenue: true, tags: true },
+          });
+          i = indexOf(steps, c && (await this.nameKnown(run.tenantId, c)) ? step.onKnown : step.onUnknown, i);
           if (i !== END) await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepIndex: i } });
           continue;
         }
@@ -961,14 +1032,19 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
     const digits = toBrDigits(contact.phone || '');
     if (!digits) throw new Error('Contato sem telefone.');
 
+    // Bot que pergunta o nome: enquanto o nome não for confirmado, as mensagens saem sem ele
+    // ("Oi, {{primeiro_nome}}!" → "Oi!"), em vez de "Oi, Silvatecoo!". Template exige valor: segue com o do perfil.
+    const asksName = stepsOf(run.automation?.actions).some((s) => s.type === 'check_name');
+    const textVars = asksName && !(await this.nameKnown(run.tenantId, contact)) ? { ...vars, nome: '', primeiro_nome: '' } : vars;
+
     if (step.type === 'send_text') {
-      const text = fillVars(step.text, vars);
+      const text = fillVars(step.text, textVars);
       const { externalId } = await this.cloud.sendText(run.tenantId, digits, text);
       return this.recordOutbound(run.tenantId, contact.id, digits, { type: 'TEXT', content: text, externalId });
     }
 
     if (step.type === 'send_buttons') {
-      const text = fillVars(step.text, vars);
+      const text = fillVars(step.text, textVars);
       const titles = step.buttons.map((b) => b.title);
       const { externalId } = await this.cloud.sendButtons(run.tenantId, digits, text, titles);
       const content = `${text}\n\n${titles.map((t) => `[ ${t} ]`).join('  ')}`;
@@ -1117,32 +1193,5 @@ export function meetingVars(m: { startAt: Date; meetLink: string | null; manageT
   };
 }
 
-/** Variáveis dos textos: {{nome}}, {{primeiro_nome}} e as extras (canal_venda, faturamento, respostas…). */
-export function varsOf(name: string | null, phone: string | null, extra: Record<string, string> = {}): Record<string, string> {
-  const clean = (name || '').trim();
-  // Contato criado pelo WhatsApp sem nome fica com o número como nome
-  const real = clean && clean !== phone && !/^\+?[\d\s()-]+$/.test(clean) ? clean : '';
-  const first = real.split(/\s+/)[0] || '';
-  const cap = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : '';
-  return { nome: real || 'você', primeiro_nome: cap || 'você', ...extra };
-}
-
-/**
- * Preenche as variáveis conhecidas. A linha com uma variável vazia sai do texto
- * (ex.: "Vi aqui que vocês vendem {{canal_venda}}." some quando o form não trouxe o modelo).
- */
-export function fillVars(text: string, vars: Record<string, string>) {
-  return (text || '')
-    .split('\n')
-    .flatMap((line) => {
-      let empty = false;
-      const out = line.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, k) => {
-        const key = String(k).toLowerCase();
-        if (!(key in vars)) return all;
-        if (!vars[key]) empty = true;
-        return vars[key];
-      });
-      return empty ? [] : [out];
-    })
-    .join('\n');
-}
+// Ficam em automation-steps (testáveis sem o Nest); reexportadas para quem já importa daqui
+export { fillVars, varsOf } from './automation-steps';
