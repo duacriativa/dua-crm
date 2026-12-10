@@ -161,7 +161,7 @@ export default function AgenteIaPage() {
             <span className="w-9 h-9 rounded-xl bg-white flex items-center justify-center shrink-0"><Sparkles className="w-5 h-5 text-brand-600" /></span>
             <p className="text-sm text-gray-700">
               Escolha em quais canais a IA ajuda, como ela fala e o que ela sabe. Teste ao lado antes de ligar.
-              Por enquanto ela <b>sugere respostas</b>; responder sozinha vem depois dos testes.
+              Para ela <b>responder sozinha</b>, abra a conversa e toque em <b>✨ IA</b> no topo: ela atende só ali e para quando alguém da equipe escrever.
             </p>
           </div>
 

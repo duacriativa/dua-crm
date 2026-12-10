@@ -83,7 +83,10 @@ interface Message {
   type: string; sentAt: string; mediaUrl?: string | null; transcription?: string | null;
   quotedContent?: string | null; quotedExternalId?: string | null; quotedType?: string | null;
   deliveredAt?: string | null; readAt?: string | null; errorCode?: string | null; errorMessage?: string; quotedFromMe?: boolean;
+  senderName?: string | null;
 }
+// IA respondendo sozinha nesta conversa (GET /ai-agent/conversations/:id)
+interface AiState { active: boolean; replies: number; stopReason: string | null }
 // Nota interna da linha do tempo (fica no contato, não vai para o WhatsApp)
 interface Activity {
   id: string; type: "NOTE"; content: string; conversationId?: string | null;
@@ -608,6 +611,33 @@ function ConversasInner() {
     }
   }, []);
 
+  const [aiState, setAiState] = useState<AiState | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const fetchAi = useCallback(async (convId: string) => {
+    try {
+      const res = await authFetch(`${API_URL}/api/v1/ai-agent/conversations/${convId}`, { headers: authHeaders() });
+      if (!res.ok) return;
+      const data: AiState = await res.json();
+      if (selectedRef.current?.id === convId) setAiState(data);
+    } catch { /* mantém o último estado */ }
+  }, []);
+  const toggleAi = async () => {
+    if (!selected || aiBusy) return;
+    const turnOn = !aiState?.active;
+    if (turnOn && !confirm("A IA vai responder este contato sozinha, seguindo o roteiro do Agente de IA. Ela para quando alguém da equipe escrever ou quando chamar a equipe. Ligar?")) return;
+    setAiBusy(true);
+    try {
+      const res = await authFetch(`${API_URL}/api/v1/ai-agent/conversations/${selected.id}`, {
+        method: "PUT", headers: authHeaders(), body: JSON.stringify({ active: turnOn }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { alert(data?.message || "Não foi possível mudar a IA desta conversa."); return; }
+      setAiState(data);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const fetchActivities = useCallback(async (convId: string) => {
     try {
       const res = await authFetch(`${API_URL}/api/v1/conversations/${convId}/activities`, { headers: authHeaders() });
@@ -628,6 +658,8 @@ function ConversasInner() {
     setMobileView("chat");
     fetchMessages(conv.id);
     fetchActivities(conv.id);
+    setAiState(null);
+    fetchAi(conv.id);
     // Zero unread localmente
     setConversations((prev) => prev.map((c) => c.id === conv.id ? { ...c, unreadCount: 0 } : c));
   };
@@ -637,10 +669,10 @@ function ConversasInner() {
     if (pollRef.current) clearInterval(pollRef.current);
     if (!selected) return;
     pollRef.current = setInterval(() => {
-      if (selectedRef.current) { fetchMessages(selectedRef.current.id); fetchActivities(selectedRef.current.id); }
+      if (selectedRef.current) { fetchMessages(selectedRef.current.id); fetchActivities(selectedRef.current.id); fetchAi(selectedRef.current.id); }
     }, 3000);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
-  }, [selected, fetchMessages, fetchActivities]);
+  }, [selected, fetchMessages, fetchActivities, fetchAi]);
 
   // ── Linha do tempo: mensagens + notas internas, em ordem de horário ──────
   const timeline = useMemo<TimelineItem[]>(() => {
@@ -1384,6 +1416,14 @@ function ConversasInner() {
           </button>
         </div>
         <div className="flex items-center gap-1.5">
+          {/* IA respondendo sozinha nesta conversa */}
+          {aiState && !(selected.externalId || "").endsWith("@g.us") && (
+            <button onClick={toggleAi} disabled={aiBusy} aria-pressed={aiState.active}
+              title={aiState.active ? "A IA está respondendo esta conversa. Clique para parar." : "Ligar a IA para responder esta conversa sozinha"}
+              className={`text-xs px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1 disabled:opacity-60 ${aiState.active ? "bg-brand-600 text-white hover:bg-brand-700" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
+              <Sparkles className="w-3.5 h-3.5" />{aiState.active ? <>IA<span className="hidden xl:inline"> atendendo</span></> : "IA"}
+            </button>
+          )}
           {/* Status rápido */}
           {selected.status === "OPEN" ? (
             <button onClick={() => updateStatus("RESOLVED")} title="Assunto encerrado; volta para Aberta se o cliente escrever"
@@ -1599,6 +1639,7 @@ function ConversasInner() {
                         <p className="leading-relaxed whitespace-pre-wrap text-xs mt-1 opacity-90">{formatWhatsApp(msg.content)}</p>
                       )}
                       <div className={`flex items-center justify-end gap-1 mt-0.5 ${isOut ? "text-white/70" : "text-muted-foreground"}`}>
+                        {isOut && msg.senderName === "IA" && <span className="flex items-center gap-0.5 text-[10px] font-semibold" title="Respondida pela IA"><Sparkles className="w-2.5 h-2.5" />IA</span>}
                         <span className="text-[10px]">{new Date(msg.sentAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
                         {isOut && (msg.errorCode ? (() => { const err = deliveryError(msg.errorCode, msg.errorMessage); return <span className="flex items-center gap-0.5 text-red-200 font-semibold cursor-help" title={err.title} onClick={(e) => { e.stopPropagation(); alert(err.title); }}><AlertCircle className="w-3 h-3" />{err.label}</span>; })() : msg.readAt ? <CheckCheck className="w-3 h-3 text-blue-700 dark:text-blue-300" /> : msg.deliveredAt ? <CheckCheck className="w-3 h-3" /> : <Check className="w-3 h-3" />)}
                       </div>
@@ -1633,6 +1674,13 @@ function ConversasInner() {
             <button onClick={() => setReplyingTo(null)} className="shrink-0 p-0.5 text-muted-foreground hover:text-gray-600">
               <X className="w-3.5 h-3.5" />
             </button>
+          </div>
+        )}
+        {aiState?.active && (
+          <div className="mb-2 flex items-center gap-2 px-3 py-2 rounded-xl bg-brand-50 border border-brand-200 text-xs text-brand-800">
+            <Sparkles className="w-3.5 h-3.5 shrink-0 text-brand-600" />
+            <span className="flex-1 min-w-0">A IA está respondendo esta conversa. Se você escrever, ela para.</span>
+            <button onClick={toggleAi} disabled={aiBusy} className="shrink-0 font-semibold text-brand-700 hover:underline disabled:opacity-60">Parar</button>
           </div>
         )}
         {suggestion !== null && (
