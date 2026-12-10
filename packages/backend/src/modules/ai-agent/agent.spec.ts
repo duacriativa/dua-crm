@@ -165,3 +165,20 @@ describe('lembrete quando o cliente some', () => {
     assert.equal(followUpHourOk(Date.UTC(2026, 11, 10, 10, 30)), false); // 7h30
   });
 });
+
+import { dropRepeats } from './agent-context';
+
+describe('não repetir mensagem', () => {
+  it('tira balão igual ou quase igual ao que a IA já mandou', () => {
+    assert.deepEqual(dropRepeats(['Oie, Daniel! tudo bem? :)'], ['oie daniel, tudo bem?']), []);
+    assert.deepEqual(dropRepeats(['Oie, Daniel!', 'o que mais trava hoje?'], ['Oie, Daniel!']), ['o que mais trava hoje?']);
+  });
+  it('tira repetição dentro da mesma resposta e balão vazio', () => {
+    assert.deepEqual(dropRepeats(['bora!', 'Bora!!', ' '], []), ['bora!']);
+  });
+  it('o exemplo de cumprimento não tem pergunta', () => {
+    const sys = buildAgentSystem({ ...DEFAULT_CONFIG }, '', { chat: true });
+    assert.ok(!sys.includes('tudo bem? :)'));
+    assert.ok(sys.includes('Cumprimente só na sua primeira resposta'));
+  });
+});

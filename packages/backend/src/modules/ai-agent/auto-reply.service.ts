@@ -5,7 +5,7 @@ import { WhatsAppCloudService } from '../whatsapp-cloud/whatsapp-cloud.service';
 import { InstagramService } from '../instagram/instagram.service';
 import { NotifyService } from '../notifications/notify.service';
 import {
-  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, buildTranscript, followUpDue, followUpHourOk, isAiSender,
+  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, dropRepeats, buildTranscript, followUpDue, followUpHourOk, isAiSender,
   loadAgentConfig, loadKnowledgeText, parseAgentReply, typingDelayMs,
 } from './agent-context';
 import { callAgent, recordUsage } from './agent-llm';
@@ -257,13 +257,26 @@ ${ask} Responda só com o texto do balão.`,
     const profile = conv.contact.name ? `\nNome no perfil do cliente: ${conv.contact.name} (use o primeiro nome com naturalidade; se parecer nome de loja ou apelido estranho, não use).` : '';
     // "digitando…" enquanto a IA pensa a resposta
     if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
-    const { text, usage } = await callAgent({
-      model: config.model,
-      system: buildAgentSystem(config, knowledge, { chat: true }),
-      prompt: `Conversa até agora:${profile}\n${transcript}\n\nEscreva a próxima resposta de ${config.name}. Responda só com o texto dos balões.`,
-    });
-    await recordUsage(this.prisma, conv.tenantId, 'reply', usage);
-    const { bubbles, handoff, unknown } = parseAgentReply(text);
+    const previousAi = recent.filter((m) => m.direction === 'OUTBOUND' && isAiSender(m.senderName)).map((m) => m.content || '');
+    const ask = async (extra = '') => {
+      const { text, usage } = await callAgent({
+        model: config.model,
+        system: buildAgentSystem(config, knowledge, { chat: true }),
+        prompt: `Conversa até agora:${profile}\n${transcript}\n\nEscreva a próxima resposta de ${config.name}.${extra} Responda só com o texto dos balões.`,
+      });
+      await recordUsage(this.prisma, conv.tenantId, 'reply', usage);
+      const parsed = parseAgentReply(text);
+      return { ...parsed, bubbles: dropRepeats(parsed.bubbles, previousAi) };
+    };
+    let { bubbles, handoff, unknown } = await ask();
+    // Saiu só repetição do que ela já mandou: tenta mais uma vez, avisando
+    if (!bubbles.length && !handoff) {
+      ({ bubbles, handoff, unknown } = await ask(' Atenção: não repita nada que você já mandou e não cumprimente de novo; responda ao que o cliente acabou de dizer e siga o roteiro.'));
+    }
+    if (!bubbles.length && !handoff) {
+      this.logger.warn(`Conversa ${conversationId}: a IA só repetiu mensagens; nada enviado`);
+      return;
+    }
 
     for (const bubble of bubbles) {
       // "digitando…" para o cliente enquanto a IA "escreve" (também marca a mensagem dele como lida)
