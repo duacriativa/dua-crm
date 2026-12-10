@@ -28,6 +28,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { PlanOrdersModule } from './modules/plan-orders/plan-orders.module';
 import { SalesTasksModule } from './modules/sales-tasks/sales-tasks.module';
 import { ClientProfilesModule } from './modules/client-profiles/client-profiles.module';
+import { AiAgentModule } from './modules/ai-agent/ai-agent.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 
 @Module({
@@ -63,6 +64,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     PlanOrdersModule,
     SalesTasksModule,
     ClientProfilesModule,
+    AiAgentModule,
     EventEmitterModule.forRoot(),
   ],
   providers: [

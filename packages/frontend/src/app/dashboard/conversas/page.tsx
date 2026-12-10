@@ -1183,6 +1183,10 @@ function ConversasInner() {
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-xl font-bold text-gray-900">Conversas</h1>
           <div className="flex items-center gap-1">
+            <Link href="/dashboard/conversas/agente-ia" title="Agente de IA" aria-label="Agente de IA"
+              className="p-2 rounded-full text-gray-500 hover:text-brand-700 hover:bg-brand-50 transition-colors">
+              <Sparkles className="w-[18px] h-[18px]" />
+            </Link>
             {/* Filtrar e ordenar */}
             <div className="relative" data-filter-menu>
               <button onClick={() => setFilterMenu(filterMenu ? null : "root")} title="Filtrar e ordenar"

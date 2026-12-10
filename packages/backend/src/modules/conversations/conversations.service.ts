@@ -1,3 +1,5 @@
+import { buildAgentSystem, loadAgentConfig, loadKnowledgeText } from '../ai-agent/agent-context';
+import { callAgent, recordUsage } from '../ai-agent/agent-llm';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { ConversationStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -500,9 +502,6 @@ export class ConversationsService {
 
   /** Sugere uma resposta com IA (Claude) a partir das últimas mensagens. Não envia nada. */
   async suggestReply(tenantId: string, conversationId: string, previous?: string, draft?: string) {
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) throw new BadRequestException('IA não configurada: defina ANTHROPIC_API_KEY no servidor.');
-
     const conv = await this.prisma.conversation.findFirst({
       where: { id: conversationId, tenantId },
       include: { contact: true },
@@ -526,33 +525,25 @@ export class ConversationsService {
       return `${who}: ${text}`;
     }).join('\n');
 
+    // Mesmo jeito de falar, roteiro e base de conhecimento do Agente de IA
+    const [agentConfig, knowledge] = await Promise.all([
+      loadAgentConfig(this.prisma, tenantId),
+      loadKnowledgeText(this.prisma, tenantId),
+    ]);
     const system = [
-      'Você é atendente da Dua Criativa, agência de marketing (tráfego pago Meta/Google/TikTok, social media, produção de conteúdo e shootings).',
+      buildAgentSystem(agentConfig, knowledge, { chat: false }),
       process.env.AI_REPLY_CONTEXT || '',
-      'Escreva UMA resposta curta para o WhatsApp, em português do Brasil, tom próximo e profissional, como uma pessoa real escreveria.',
-      'Não invente preços, prazos, links ou informações que não estejam na conversa. Se faltar informação, faça uma pergunta ou diga que vai verificar.',
-      'Não use assinatura nem saudação repetida. Responda só com o texto da mensagem, sem aspas.',
+      'Responda só com o texto da mensagem, sem aspas, sem assinatura e sem repetir saudação.',
     ].filter(Boolean).join('\n');
 
     let user = `Conversa com ${name}:\n${transcript}\n\nSugira a próxima mensagem da Dua.`;
     if (draft?.trim()) user += `\nO atendente começou a escrever isto, melhore e complete mantendo a intenção: "${draft.trim()}"`;
     if (previous?.trim()) user += `\nDê uma opção diferente desta: "${previous.trim()}"`;
 
-    try {
-      const res = await axios.post('https://api.anthropic.com/v1/messages', {
-        model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
-        max_tokens: 400,
-        system,
-        messages: [{ role: 'user', content: user }],
-      }, {
-        headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        timeout: 30000,
-      });
-      const suggestion = (res.data?.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('').trim();
-      return { suggestion };
-    } catch (err: any) {
-      throw new BadRequestException(`Falha na IA: ${err?.response?.data?.error?.message ?? err.message}`);
-    }
+    // Mesmo modelo do Agente de IA (Haiku por padrão), com cache e esforço baixo; o gasto fica registrado
+    const { text, usage } = await callAgent({ model: agentConfig.model, system, prompt: user, timeoutMs: 30_000 });
+    await recordUsage(this.prisma, tenantId, 'suggest', usage);
+    return { suggestion: text };
   }
 
   /** Transcreve um áudio com Whisper (Groq) e guarda o texto na mensagem. */
