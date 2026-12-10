@@ -1664,13 +1664,20 @@ function ConversasInner() {
               className={`flex items-center gap-1 px-3 py-1 rounded-full ${noteMode ? "bg-amber-50 text-amber-800 border border-amber-200" : "text-gray-500 hover:bg-gray-100 border border-transparent"}`}>
               <StickyNote className="w-3.5 h-3.5" />Nota interna
             </button>
-            <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1 sm:gap-1.5">
             {/* Assinatura: fica aqui em cima (como no Dobrei) para a caixa de texto ter a largura toda */}
-            <label title="Assinatura: nome que aparece em negrito acima da mensagem"
-              className="relative flex items-center gap-1 pl-2.5 pr-1 py-1 text-gray-600 rounded-full hover:bg-gray-100 cursor-pointer">
-              <PenLine className="w-3.5 h-3.5 shrink-0" />
+            {/* O select fica invisível por cima: no celular ele tem fonte de 16px (evita o zoom do iPhone),
+                então o que aparece é este botão pequeno — iniciais no celular, nome no computador */}
+            <label title={signature ? `Assinatura: ${signature}` : "Assinatura: nome que aparece em negrito acima da mensagem"}
+              className="relative flex items-center gap-1 rounded-full text-gray-600 hover:bg-gray-100 cursor-pointer focus-within:ring-2 focus-within:ring-brand-500 sm:pl-2.5 sm:pr-2 sm:py-1">
+              <span className="sm:hidden w-7 h-7 rounded-full bg-gray-100 border border-gray-200 flex items-center justify-center text-[10px] font-bold text-gray-700">
+                {signature ? signature.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() : <PenLine className="w-3.5 h-3.5" />}
+              </span>
+              <PenLine className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:block max-w-[120px] truncate text-gray-700">{signature || "Sem assinatura"}</span>
+              <ChevronDown className="hidden sm:block w-3 h-3 shrink-0 text-gray-400" />
               <select value={signature} onChange={(e) => handleSignatureChange(e.target.value)} aria-label="Assinatura"
-                className="max-w-[120px] bg-transparent text-xs font-semibold text-gray-700 truncate cursor-pointer focus:outline-none">
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
                 <option value="">Sem assinatura</option>
                 {signatures.map((s) => <option key={s} value={s}>{s}</option>)}
                 <option value="__add">+ Novo nome…</option>
@@ -1680,21 +1687,25 @@ function ConversasInner() {
             {noteMode && (
               <label className="flex items-center gap-1 font-normal text-gray-500">
                 Para:
-                <select value={noteRecipient} onChange={(e) => setNoteRecipient(e.target.value)}
-                  title="Escolha um colega para avisar no celular dele. O cliente não vê."
-                  className="bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5 text-xs font-semibold text-amber-800 focus:outline-none focus:ring-2 focus:ring-amber-400">
+                <span title="Escolha um colega para avisar no celular dele. O cliente não vê."
+                  className="relative flex items-center gap-0.5 bg-amber-50 border border-amber-200 rounded-full pl-2 pr-1.5 py-0.5 text-xs font-semibold text-amber-800 focus-within:ring-2 focus-within:ring-amber-400">
+                <span className="max-w-[110px] truncate">{noteRecipient || "Toda a equipe"}</span>
+                <ChevronDown className="w-3 h-3 shrink-0" />
+                <select value={noteRecipient} onChange={(e) => setNoteRecipient(e.target.value)} aria-label="Avisar quem"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
                   <option value="">Toda a equipe</option>
                   {signatures.filter((s) => s !== signature || s === noteRecipient).map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
+                </span>
               </label>
             )}
             {!noteMode && !isInstagram && <button onClick={() => setShowTemplate(true)} title="Enviar um template aprovado pela Meta"
-              className="flex items-center gap-1 px-2.5 py-1 text-gray-600 bg-gray-50 border border-gray-200 rounded-full hover:bg-gray-100">
-              <FileText className="w-3.5 h-3.5" />Template
+              className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 text-gray-600 bg-gray-50 border border-gray-200 rounded-full hover:bg-gray-100">
+              <FileText className="w-3.5 h-3.5" /><span className="hidden sm:inline">Template</span>
             </button>}
             {!noteMode && <button onClick={() => requestSuggestion()} title="A IA lê a conversa e sugere uma resposta (usa o que você já digitou)"
-              className="flex items-center gap-1 px-2.5 py-1 text-brand-700 bg-brand-50 border border-brand-200 rounded-full hover:bg-brand-100">
-              <Sparkles className="w-3.5 h-3.5" />Sugerir resposta
+              className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 text-brand-700 bg-brand-50 border border-brand-200 rounded-full hover:bg-brand-100">
+              <Sparkles className="w-3.5 h-3.5" /><span className="hidden sm:inline">Sugerir resposta</span>
             </button>}
             </div>
           </div>
@@ -1755,19 +1766,29 @@ function ConversasInner() {
             className="hidden"
             onChange={handleFileChange}
           />
-          {!recording && (<>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={sendingMedia || noteMode || isInstagram}
-            title={isInstagram ? "Envio de arquivos pelo Instagram ainda não está disponível no CRM" : undefined}
-            className="p-2 text-muted-foreground hover:text-gray-600 disabled:opacity-40"
-          >
-            <Paperclip className="w-5 h-5" />
-          </button>
-          <div className="relative" ref={emojiPickerRef}>
+          {recording ? (
+            <div className="flex-1 min-w-0 flex items-center gap-3 h-[42px] bg-red-50 border border-red-200 rounded-2xl px-4 text-sm text-red-700">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+              <span className="font-semibold tabular-nums">{Math.floor(recordSeconds / 60)}:{String(recordSeconds % 60).padStart(2, "0")}</span>
+              {holdMode ? (
+                <span className="text-xs text-red-500 truncate select-none transition-opacity"
+                  style={{ transform: `translateX(${dragX}px)`, opacity: 1 - Math.min(0.7, -dragX / CANCEL_DRAG_PX) }}>
+                  ‹ Arraste para cancelar
+                </span>
+              ) : (
+                <span className="text-xs text-red-500 truncate">Gravando áudio…</span>
+              )}
+              <button onClick={() => stopRecording(true)} title="Descartar áudio" className="ml-auto shrink-0 p-1 text-red-600 dark:text-red-400 hover:text-red-600">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+          <div className={`flex-1 min-w-0 flex items-end border rounded-3xl focus-within:ring-2 ${noteMode ? "bg-amber-50 border-amber-200 focus-within:ring-amber-400" : "bg-gray-50 border-gray-200 focus-within:ring-brand-500"}`}>
+          {/* Emoji só no computador: no celular o teclado já tem */}
+          <div className="relative hidden sm:block" ref={emojiPickerRef}>
             <button
-              onClick={() => setShowEmojiPicker(v => !v)}
-              className="p-2 text-muted-foreground hover:text-gray-600"
+              onClick={() => setShowEmojiPicker(v => !v)} title="Emoji"
+              className="p-2.5 text-muted-foreground hover:text-gray-600"
             >
               <Smile className="w-5 h-5" />
             </button>
@@ -1787,27 +1808,20 @@ function ConversasInner() {
               </div>
             )}
           </div>
-          </>)}
-          {recording ? (
-            <div className="flex-1 min-w-0 flex items-center gap-3 h-[42px] bg-red-50 border border-red-200 rounded-2xl px-4 text-sm text-red-700">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-              <span className="font-semibold tabular-nums">{Math.floor(recordSeconds / 60)}:{String(recordSeconds % 60).padStart(2, "0")}</span>
-              {holdMode ? (
-                <span className="text-xs text-red-500 truncate select-none transition-opacity"
-                  style={{ transform: `translateX(${dragX}px)`, opacity: 1 - Math.min(0.7, -dragX / CANCEL_DRAG_PX) }}>
-                  ‹ Arraste para cancelar
-                </span>
-              ) : (
-                <span className="text-xs text-red-500 truncate">Gravando áudio…</span>
-              )}
-              <button onClick={() => stopRecording(true)} title="Descartar áudio" className="ml-auto shrink-0 p-1 text-red-600 dark:text-red-400 hover:text-red-600">
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          ) : (
           <textarea value={newMessage} onChange={handleMessageChange} onKeyDown={handleKeyDown} onPaste={handlePaste}
             placeholder={noteMode ? (noteRecipient ? `Mensagem para ${noteRecipient}: o cliente não vê` : "Nota interna: só a equipe vê, não vai para o WhatsApp") : pendingFile ? "Adicione uma legenda..." : replyingTo ? "Digite sua resposta..." : "Digite uma mensagem..."}
-            ref={textareaRef} data-autogrow rows={1} className={`flex-1 min-w-0 resize-none text-gray-900 placeholder:text-muted-foreground border rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 max-h-60 overflow-y-auto ${noteMode ? "bg-amber-50 border-amber-200 focus:ring-amber-400" : "bg-gray-50 border-gray-200 focus:ring-brand-500"}`} style={{ minHeight: "42px" }} />
+            ref={textareaRef} data-autogrow rows={1} className="flex-1 min-w-0 resize-none bg-transparent text-gray-900 placeholder:text-muted-foreground pl-4 sm:pl-1 pr-1 py-2.5 text-sm focus:outline-none max-h-60 overflow-y-auto" style={{ minHeight: "40px" }} />
+          {!noteMode && (
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={sendingMedia || isInstagram}
+              title={isInstagram ? "Envio de arquivos pelo Instagram ainda não está disponível no CRM" : "Anexar arquivo"}
+              className="shrink-0 p-2.5 text-muted-foreground hover:text-gray-600 disabled:opacity-40"
+            >
+              <Paperclip className="w-5 h-5" />
+            </button>
+          )}
+          </div>
           )}
           {noteMode ? (
             <button onClick={saveNote} disabled={!newMessage.trim() || savingNote} title={noteRecipient ? `Avisar ${noteRecipient}` : "Salvar nota"}
@@ -1818,22 +1832,22 @@ function ConversasInner() {
             <button key="mic" onPointerDown={handleMicPointerDown} onClick={handleMicClick} onContextMenu={(e) => e.preventDefault()}
               title={holdMode ? "Solte para enviar" : "Parar e enviar áudio"}
               style={{ touchAction: "none", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" }}
-              className={`shrink-0 p-2.5 bg-brand-600 text-white rounded-2xl hover:bg-brand-700 transition-all ${holdMode ? "scale-125" : ""}`}>
+              className={`shrink-0 p-2.5 bg-brand-600 text-white rounded-full hover:bg-brand-700 transition-all ${holdMode ? "scale-125" : ""}`}>
               <Send className="w-4 h-4" />
             </button>
           ) : pendingFile ? (
-            <button onClick={sendPendingFile} disabled={sendingMedia} title="Enviar anexo" className="p-2.5 bg-brand-600 text-white rounded-2xl hover:bg-brand-700 disabled:opacity-40 transition-colors">
+            <button onClick={sendPendingFile} disabled={sendingMedia} title="Enviar anexo" className="p-2.5 bg-brand-600 text-white rounded-full hover:bg-brand-700 disabled:opacity-40 transition-colors">
               <Send className="w-4 h-4" />
             </button>
           ) : !newMessage.trim() ? (
             <button key="mic" onPointerDown={handleMicPointerDown} onClick={handleMicClick} onContextMenu={(e) => e.preventDefault()} disabled={sendingMedia}
               title="Toque para gravar ou segure e solte para enviar"
               style={{ touchAction: "none", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" }}
-              className="shrink-0 p-2.5 bg-brand-600 text-white rounded-2xl hover:bg-brand-700 disabled:opacity-40 transition-colors">
+              className="shrink-0 p-2.5 bg-brand-600 text-white rounded-full hover:bg-brand-700 disabled:opacity-40 transition-colors">
               {sendingMedia ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Mic className="w-4 h-4" />}
             </button>
           ) : (
-            <button onClick={sendMessage} disabled={sending} className="p-2.5 bg-brand-600 text-white rounded-2xl hover:bg-brand-700 disabled:opacity-40 transition-colors">
+            <button onClick={sendMessage} disabled={sending} className="p-2.5 bg-brand-600 text-white rounded-full hover:bg-brand-700 disabled:opacity-40 transition-colors">
               <Send className="w-4 h-4" />
             </button>
           )}
