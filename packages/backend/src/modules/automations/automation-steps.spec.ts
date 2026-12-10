@@ -1,7 +1,7 @@
 // Teste do "pular as perguntas e mandar o link": `npm run test:bots`
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { STEP_TYPES, bookingLinkStep, declinedReply, extractInstagramHandle, dueReminder, sanitizeSteps, waitPlan, waitReplyTarget, wantsBookingLink, looksLikeCandidate, originFromAnswer, extractPersonName, nameFromForm, fillVars, varsOf } from './automation-steps';
+import { STEP_TYPES, bookingLinkStep, isFormPrefill, declinedReply, extractInstagramHandle, dueReminder, sanitizeSteps, waitPlan, waitReplyTarget, wantsBookingLink, looksLikeCandidate, originFromAnswer, extractPersonName, nameFromForm, fillVars, varsOf } from './automation-steps';
 
 test('entende pedido do link', () => {
   for (const t of [
@@ -223,4 +223,13 @@ test('nome não confirmado no começo da frase leva a vírgula junto', () => {
 test('bot grande (79 passos, como o de produção) passa na validação', () => {
   const steps = Array.from({ length: 79 }, (_, i) => ({ id: `p${i}`, type: 'wait', seconds: 1 }));
   assert.equal(sanitizeSteps(steps as any).length, 79);
+});
+
+
+test('formulário: reconhece a mensagem do formulário do site', () => {
+    assert.equal(isFormPrefill('Olá! Me chamo Kalel e acabei de preencher o formulário da Dua Criativa.\n\nQuero agendar minha reunião estratégica!'), true);
+});
+test('formulário: não confunde resposta de verdade', () => {
+    assert.equal(isFormPrefill('quero agendar sim'), false);
+    assert.equal(isFormPrefill('Vender mais'), false);
 });

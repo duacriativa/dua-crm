@@ -194,6 +194,15 @@ export function sanitizeReminders(input: any, strict = true): Reminder[] {
  * "quero agendar", "pode pular")? O 2º lembrete oferece isso, então o bot precisa entender.
  * Só frases claras: "marca" sozinho é a marca do cliente, "horário" aparece em resposta comum.
  */
+/**
+ * Mensagem pronta de quem veio do formulário do site ("acabei de preencher o formulário... Quero agendar...").
+ * Não é resposta a nenhuma pergunta do bot: chega junto com o início do fluxo.
+ */
+export function isFormPrefill(text: string) {
+  const t = (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return /acabei de preencher (o |nosso |seu )?formulario/.test(t);
+}
+
 export function wantsBookingLink(answer: string) {
   const t = (answer || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (/\b(nao|nem) (quero|precisa|preciso)\b/.test(t)) return false;

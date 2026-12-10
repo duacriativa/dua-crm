@@ -95,7 +95,9 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
     opts.chat
       ? '- Responda em 1 a 3 balões curtos, separados por uma linha em branco.'
       : '- Escreva uma única mensagem curta.',
-    '- Uma pergunta por vez.',
+    '- No máximo uma pergunta por resposta, sempre no último balão. Espere o cliente responder antes de perguntar outra coisa.',
+    '- Não suponha o que o cliente não disse (por exemplo, se investe em anúncios ou quanto fatura): pergunte.',
+    '- Não elogie o que você não viu (a marca, o produto, o Instagram).',
     '- Use o primeiro nome da pessoa às vezes, sem repetir a mesma abertura ("Show", "Perfeito") em toda resposta.',
     '- Não invente preços, prazos, links ou promessas. Use só o que está na conversa ou na base de conhecimento.',
     '- Nunca peça nem passe senhas, códigos de verificação ou dados de cartão.',
@@ -119,7 +121,10 @@ export function parseAgentReply(text: string): { bubbles: string[]; handoff: boo
   const unknown = trimmed.includes(UNKNOWN_TAG);
   const handoff = unknown || trimmed.includes(HANDOFF_TAG);
   const clean = trimmed.split(HANDOFF_TAG).join('').split(UNKNOWN_TAG).join('').trim();
-  const bubbles = clean.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).slice(0, 4);
+  const all = clean.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).slice(0, 4);
+  // Uma pergunta por vez: corta o que vier depois do primeiro balão com pergunta
+  const firstQuestion = all.findIndex((b) => b.includes('?'));
+  const bubbles = firstQuestion >= 0 ? all.slice(0, firstQuestion + 1) : all;
   return { bubbles, handoff, unknown };
 }
 

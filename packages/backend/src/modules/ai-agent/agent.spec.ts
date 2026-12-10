@@ -97,3 +97,17 @@ describe('não soube responder', () => {
     assert.ok(sys.includes(UNKNOWN_TAG) && sys.includes(HANDOFF_TAG));
   });
 });
+
+describe('uma pergunta por vez', () => {
+  it('corta os balões depois da primeira pergunta', () => {
+    const r = parseAgentReply('Anotado, Daniel! Hoje vocês não investem em anúncios, certo?\n\nAgora me conta: qual é o maior desafio?');
+    assert.deepEqual(r.bubbles, ['Anotado, Daniel! Hoje vocês não investem em anúncios, certo?']);
+  });
+  it('mantém os balões antes da pergunta', () => {
+    const r = parseAgentReply('Anotado, moda feminina 👗\n\nE hoje onde vocês vendem?');
+    assert.equal(r.bubbles.length, 2);
+  });
+  it('sem pergunta, mantém tudo', () => {
+    assert.equal(parseAgentReply('Perfeito.\n\nJá chamo alguém da equipe.').bubbles.length, 2);
+  });
+});
