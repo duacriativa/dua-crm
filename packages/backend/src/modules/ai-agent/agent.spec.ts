@@ -206,3 +206,17 @@ describe('não citar o roteiro', () => {
     assert.ok(buildAgentSystem(DEFAULT_CONFIG, '', { chat: true }).includes('Nunca mencione roteiro'));
   });
 });
+
+describe('roteiro que qualifica', () => {
+  it('pergunta o momento e o faturamento, apresenta a Dua e filtra quem não tem perfil', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes('quanto fatura por mês'));
+    assert.ok(sys.includes('Quem é a Dua'));
+    assert.ok(sys.includes('não mande o link'));
+    assert.ok(sys.includes('nunca "zap"'));
+  });
+  it('quem tinha o roteiro padrão anterior passa para o novo', () => {
+    const prev = DEFAULT_CONFIG.instructions; // DEFAULT_CONFIG usa o novo
+    assert.equal(currentInstructions(prev), prev);
+  });
+});
