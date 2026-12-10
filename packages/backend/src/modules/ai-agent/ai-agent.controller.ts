@@ -2,12 +2,13 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Request, UseGua
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AiAgentService } from './ai-agent.service';
+import { AiAutoReplyService } from './auto-reply.service';
 
 /** Tela "Agente de IA": canais, jeito de falar, roteiro, base de conhecimento e conversa de teste. */
 @Controller('ai-agent')
 @UseGuards(JwtAuthGuard)
 export class AiAgentController {
-  constructor(private readonly agent: AiAgentService) {}
+  constructor(private readonly agent: AiAgentService, private readonly auto: AiAutoReplyService) {}
 
   @Get()
   overview(@Request() req: any) {
@@ -45,5 +46,17 @@ export class AiAgentController {
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   test(@Request() req: any, @Body() body: any) {
     return this.agent.test(req.user.tenantId, body ?? {});
+  }
+
+  /** IA respondendo sozinha nesta conversa? */
+  @Get('conversations/:id')
+  conversationState(@Request() req: any, @Param('id') id: string) {
+    return this.auto.state(req.user.tenantId, id);
+  }
+
+  @Put('conversations/:id')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  setConversation(@Request() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.auto.setActive(req.user.tenantId, id, !!body?.active);
   }
 }

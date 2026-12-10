@@ -948,3 +948,18 @@ model AiUsage {
 
   @@index([tenantId, createdAt])
 }
+
+// IA respondendo sozinha numa conversa (ligada pela equipe, conversa a conversa)
+model AiConversation {
+  conversationId String    @id
+  tenantId       String
+  active         Boolean   @default(false)
+  replies        Int       @default(0)
+  startedAt      DateTime  @default(now())
+  stoppedAt      DateTime?
+  stopReason     String?   // human | handoff | manual | limit | error
+  lastReplyAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  @@index([tenantId, active])
+}

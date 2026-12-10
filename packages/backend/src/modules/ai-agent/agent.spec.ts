@@ -45,3 +45,35 @@ describe('usageCost', () => {
     assert.ok(Math.abs(usageCost('claude-sonnet-5-5', u) / usageCost('claude-haiku-5-5', u) - 20) < 1e-9);
   });
 });
+
+import { AI_SENDER, buildTranscript, parseAgentReply, typingDelayMs } from './agent-context';
+
+describe('parseAgentReply', () => {
+  it('separa balões e vê o pedido da equipe', () => {
+    const r = parseAgentReply('[EQUIPE] Sobre valores, quem passa é a equipe.\n\nVou chamar alguém 😊');
+    assert.equal(r.handoff, true);
+    assert.deepEqual(r.bubbles, ['Sobre valores, quem passa é a equipe.', 'Vou chamar alguém 😊']);
+  });
+  it('sem a marca, não chama a equipe', () => {
+    assert.equal(parseAgentReply('Oi! Tudo bem?').handoff, false);
+  });
+});
+
+describe('buildTranscript', () => {
+  it('nomeia cliente, IA e equipe', () => {
+    const t = buildTranscript([
+      { direction: 'INBOUND', type: 'TEXT', content: 'Oi' },
+      { direction: 'OUTBOUND', type: 'TEXT', content: 'Oi! Qual seu nome?', senderName: AI_SENDER },
+      { direction: 'INBOUND', type: 'AUDIO', content: '', transcription: 'Sou a Carla' },
+      { direction: 'OUTBOUND', type: 'TEXT', content: 'Daniel aqui', senderName: 'Daniel' },
+    ], 'Dua');
+    assert.equal(t, 'Cliente: Oi\nDua: Oi! Qual seu nome?\nCliente: [áudio] Sou a Carla\nEquipe da Dua: Daniel aqui');
+  });
+});
+
+describe('typingDelayMs', () => {
+  it('fica entre 1,5 e 6 segundos', () => {
+    assert.equal(typingDelayMs(''), 1500);
+    assert.equal(typingDelayMs('x'.repeat(1000)), 6000);
+  });
+});

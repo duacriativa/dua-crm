@@ -2,8 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../../prisma/prisma.service';
 import { AGENT_MODELS, AgentModel, callAgent, recordUsage } from './agent-llm';
 import {
-  AgentConfig, ChannelMode, DEFAULT_CONFIG, HANDOFF_TAG,
-  buildAgentSystem, configKey, loadAgentConfig, loadKnowledgeText,
+  AI_SENDER, AgentConfig, ChannelMode, DEFAULT_CONFIG,
+  buildAgentSystem, buildTranscript, configKey, loadAgentConfig, loadKnowledgeText, parseAgentReply,
 } from './agent-context';
 import { readPage, readSite } from './page-text';
 
@@ -112,7 +112,10 @@ export class AiAgentService {
     const saved = await loadAgentConfig(this.prisma, tenantId);
     const config = { ...saved, ...(body.config ?? {}), channels: saved.channels };
     const knowledge = await loadKnowledgeText(this.prisma, tenantId);
-    const transcript = msgs.map((m) => `${m.from === 'client' ? 'Cliente' : config.name}: ${m.text.trim()}`).join('\n');
+    const transcript = buildTranscript(
+      msgs.map((m) => ({ direction: m.from === 'client' ? 'INBOUND' : 'OUTBOUND', type: 'TEXT', content: m.text, senderName: AI_SENDER })),
+      config.name,
+    );
     const model: AgentModel = AGENT_MODELS.includes(config.model) ? config.model : saved.model;
     const { text, usage } = await callAgent({
       model,
@@ -120,9 +123,7 @@ export class AiAgentService {
       prompt: `Conversa até agora:\n${transcript}\n\nEscreva a próxima resposta de ${config.name}. Responda só com o texto dos balões.`,
     });
     await recordUsage(this.prisma, tenantId, 'test', usage);
-    const handoff = text.startsWith(HANDOFF_TAG);
-    const clean = text.replace(HANDOFF_TAG, '').trim();
-    const bubbles = clean.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).slice(0, 4);
+    const { bubbles, handoff } = parseAgentReply(text);
     return { bubbles, handoff, usage };
   }
 

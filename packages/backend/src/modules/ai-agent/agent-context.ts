@@ -107,3 +107,41 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
   if (knowledge) lines.push('', 'Base de conhecimento (consulte para responder; não copie trechos longos):', knowledge);
   return lines.join('\n');
 }
+
+/** senderName das mensagens que a IA mandou (para saber quem falou e não confundir com a equipe). */
+export const AI_SENDER = 'IA';
+
+/** Separa a resposta da IA em balões e vê se ela pediu a equipe. */
+export function parseAgentReply(text: string): { bubbles: string[]; handoff: boolean } {
+  const trimmed = (text || '').trim();
+  const handoff = trimmed.includes(HANDOFF_TAG);
+  const clean = trimmed.split(HANDOFF_TAG).join('').trim();
+  const bubbles = clean.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).slice(0, 4);
+  return { bubbles, handoff };
+}
+
+interface TranscriptMessage {
+  direction: 'INBOUND' | 'OUTBOUND';
+  type: string;
+  content: string | null;
+  transcription?: string | null;
+  senderName?: string | null;
+}
+
+/** Conversa em texto para a IA: Cliente, a própria IA (pelo nome dela) e a Equipe. */
+export function buildTranscript(msgs: TranscriptMessage[], agentName: string): string {
+  return msgs.map((m) => {
+    const who = m.direction === 'INBOUND' ? 'Cliente' : m.senderName === AI_SENDER ? agentName : 'Equipe da Dua';
+    const text = m.type === 'TEXT' ? (m.content ?? '')
+      : m.transcription ? `[áudio] ${m.transcription}`
+      : m.type === 'AUDIO' ? '[mandou um áudio]'
+      : `[${m.type.toLowerCase()}] ${m.content ?? ''}`.trim();
+    return `${who}: ${text.trim()}`;
+  }).join('\n');
+}
+
+/** Pausa antes de cada balão, como alguém digitando: 1,5 a 6 segundos. */
+export function typingDelayMs(text: string): number {
+  return Math.min(6000, 1500 + text.length * 40);
+}
+
