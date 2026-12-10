@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import {
-  X, Timer, MessageSquare, MessageCircle, FileText, ArrowRightLeft, MousePointerClick, Tag, Bell, CornerDownRight, StopCircle, Compass, MapPin, Instagram,
+  X, Timer, MessageSquare, MessageCircle, FileText, ArrowRightLeft, MousePointerClick, Tag, Bell, CornerDownRight, StopCircle, Compass, MapPin, Instagram, UserRound,
   CalendarClock, CalendarCheck, CalendarPlus, Wallet,
 } from "lucide-react";
 import type { WaTemplate } from "@/components/whatsapp/templates";
@@ -22,6 +22,7 @@ export const STEP_META: Record<StepType, { label: string; icon: (cls?: string) =
   notify: { label: "Avisar o time", icon: (c = "w-3.5 h-3.5") => <Bell className={c} />, color: "bg-amber-50 text-amber-700", head: "bg-amber-500" },
   check_origin: { label: "Sabemos a origem?", icon: (c = "w-3.5 h-3.5") => <Compass className={c} />, color: "bg-teal-50 text-teal-700", head: "bg-teal-600" },
   check_instagram: { label: "Já temos o @ do Instagram?", icon: (c = "w-3.5 h-3.5") => <Instagram className={c} />, color: "bg-pink-50 text-pink-600", head: "bg-pink-500" },
+  check_name: { label: "Já sabemos o nome?", icon: (c = "w-3.5 h-3.5") => <UserRound className={c} />, color: "bg-violet-50 text-violet-700", head: "bg-violet-500" },
   set_origin: { label: "Gravar origem", icon: (c = "w-3.5 h-3.5") => <MapPin className={c} />, color: "bg-teal-50 text-teal-700", head: "bg-teal-600" },
   goto: { label: "Ir para", icon: (c = "w-3.5 h-3.5") => <CornerDownRight className={c} />, color: "bg-purple-50 text-purple-600", head: "bg-purple-500" },
   end: { label: "Encerrar o bot", icon: (c = "w-3.5 h-3.5") => <StopCircle className={c} />, color: "bg-red-50 text-red-600", head: "bg-red-500" },
@@ -43,6 +44,7 @@ export const NEW_STEP: Record<StepType, () => BotStep> = {
   notify: () => ({ type: "notify", to: "Daniel", text: "{{primeiro_nome}} respondeu o bot:\n{{respostas}}" }),
   check_origin: () => ({ type: "check_origin" }),
   check_instagram: () => ({ type: "check_instagram" }),
+  check_name: () => ({ type: "check_name" }),
   set_origin: () => ({ type: "set_origin", origin: "ORGANIC" }),
   goto: () => ({ type: "goto" }),
   end: () => ({ type: "end" }),
@@ -93,6 +95,7 @@ export function stepSummary(s: BotStep): string {
     case "notify": return `${s.to ? `Para ${s.to}: ` : ""}${s.text}`;
     case "check_origin": return "Anúncio, texto pronto do link ou origem já gravada no contato";
     case "check_instagram": return "Desvia quem já tem o @ gravado no contato, para não perguntar de novo";
+    case "check_name": return "Nome do formulário ou já perguntado segue direto; nome do perfil do WhatsApp vai para a pergunta";
     case "set_origin": return `Origem: ${ORIGIN_LABEL[s.origin]}${s.source ? ` (${s.source})` : ""}`;
     case "end": return "O bot termina aqui";
     case "wait_meeting": return `Até ${fmtDuration(s.seconds)} ${s.when === "before" ? "antes" : "depois"} do início da reunião`;
@@ -186,6 +189,10 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
           <label className="flex items-center gap-2 text-xs text-gray-600">
             <input type="checkbox" checked={!!step.captureInstagram} onChange={(e) => set({ captureInstagram: e.target.checked || undefined })} />
             Gravar a resposta como @ do Instagram do contato
+          </label>
+          <label className="flex items-center gap-2 text-xs text-gray-600">
+            <input type="checkbox" checked={!!step.captureName} onChange={(e) => set({ captureName: e.target.checked || undefined })} />
+            Gravar a resposta como nome do contato (como posso te chamar?)
           </label>
           <label className="flex items-center gap-2 text-xs text-gray-600">
             <input type="checkbox" checked={!!step.classifyOrigin} onChange={(e) => set({ classifyOrigin: e.target.checked || undefined })} />
@@ -297,6 +304,14 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
       {step.type === "check_instagram" && (
         <p className="text-xs text-gray-500">
           Segue por "Já temos o @" quando o contato já tem Instagram gravado (formulário, agendamento ou edição manual).
+        </p>
+      )}
+
+      {step.type === "check_name" && (
+        <p className="text-xs text-gray-500">
+          Segue por "Sabemos o nome" quando o contato veio do formulário do site ou o bot já perguntou o nome antes.
+          Nome do perfil do WhatsApp não conta (costuma ser apelido, marca ou @). Enquanto o nome não for confirmado,
+          as mensagens deste bot saem sem ele ("Oi, {"{{primeiro_nome}}"}!" vira "Oi!").
         </p>
       )}
 

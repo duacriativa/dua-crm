@@ -6,7 +6,7 @@ import type { WaTemplate } from "@/components/whatsapp/templates";
 
 export type BotStep = { id?: string; name?: string; pos?: { x: number; y: number } } & (
   | { type: "wait"; seconds: number; alignTo?: string; alignWeekends?: boolean }
-  | { type: "wait_reply"; captureInstagram?: boolean; classifyOrigin?: boolean; timeoutSeconds?: number; alignTo?: string; alignWeekends?: boolean; buttons?: { title: string; goto?: string }[]; onReply?: string; onTimeout?: string }
+  | { type: "wait_reply"; captureInstagram?: boolean; captureName?: boolean; classifyOrigin?: boolean; timeoutSeconds?: number; alignTo?: string; alignWeekends?: boolean; buttons?: { title: string; goto?: string }[]; onReply?: string; onTimeout?: string }
   | { type: "send_text"; text: string }
   | {
       type: "send_template";
@@ -32,6 +32,7 @@ export type BotStep = { id?: string; name?: string; pos?: { x: number; y: number
   | { type: "check_origin"; onKnown?: string; onUnknown?: string }
   | { type: "set_origin"; origin: LeadOrigin; source?: string }
   | { type: "check_instagram"; onKnown?: string; onUnknown?: string }
+  | { type: "check_name"; onKnown?: string; onUnknown?: string }
   | { type: "goto"; target?: string }
   | { type: "end" }
   | { type: "wait_meeting"; seconds: number; when: "before" | "after"; onTime?: string; onLate?: string }
@@ -287,6 +288,8 @@ export function formQualifyPreset(first: WaTemplate | undefined, followup: WaTem
   };
 }
 
+export const NAME_QUESTION = "Oi! Aqui é a Duda, da Dua 💜 Que bom que você chamou por aqui!\n\nAntes de tudo, como posso te chamar?";
+
 /**
  * Pré-qualificação de quem chama direto no WhatsApp (bio do Instagram, botão do site, anúncio, indicação).
  * A pessoa acabou de escrever, então a janela de 24h está aberta e a 1ª mensagem é texto livre.
@@ -295,6 +298,7 @@ export function formQualifyPreset(first: WaTemplate | undefined, followup: WaTem
 export function whatsappQualifyPreset(): Partial<Bot> {
   const steps: BotStep[] = [
     { id: "inicio", type: "wait", seconds: 5 },
+    { id: "tem_nome", name: "Já sabemos o nome?", type: "check_name", onUnknown: "pede_nome" },
     { id: "origem", name: "Sabemos a origem?", type: "check_origin", onUnknown: "pergunta_origem" },
     { id: "saudacao", name: "Saudação", type: "send_text", text: "Oi, {{primeiro_nome}}! Aqui é a Duda, da Dua 💜 Que bom que você chamou por aqui!" },
     { id: "registro", type: "move_stage", stageName: "Qualificação" },
@@ -308,10 +312,24 @@ export function whatsappQualifyPreset(): Partial<Bot> {
       text: "Oi, {{primeiro_nome}}! Aqui é a Duda, da Dua 💜\n\nComo você chegou até a gente? Foi por anúncio, ChatGPT, Instagram ou indicação de alguém?",
     },
     { id: "espera_origem", type: "wait_reply", classifyOrigin: true, timeoutSeconds: 4 * H, onReply: "registro", onTimeout: "parou" },
+
+    // Nome do perfil do WhatsApp costuma ser apelido, marca ou @: pergunta como chamar a pessoa.
+    // A resposta vira o nome do contato; se não for um nome, segue sem gravar (as mensagens saem sem nome).
+    { id: "pede_nome", name: "Pergunta o nome", type: "send_text", text: NAME_QUESTION },
+    { id: "espera_nome", type: "wait_reply", captureName: true, timeoutSeconds: 4 * H, onTimeout: "parou" },
+    { id: "pausa_nome", type: "wait", seconds: 3 },
+    { id: "origem_pos_nome", type: "check_origin", onKnown: "obrigada_nome" },
+    {
+      id: "pergunta_origem_pos_nome", type: "send_text",
+      text: "Obrigada, {{primeiro_nome}}! 💜\n\nE como você chegou até a gente? Foi por anúncio, ChatGPT, Instagram ou indicação de alguém?",
+    },
+    { id: "volta_origem", type: "goto", target: "espera_origem" },
+    { id: "obrigada_nome", type: "send_text", text: "Obrigada, {{primeiro_nome}}! 💜" },
+    { id: "volta_registro", type: "goto", target: "registro" },
   ];
   return {
     name: "Pré-qualificação do WhatsApp",
-    description: "Quem chama direto no WhatsApp: descobre a origem (ou pergunta), entende se a marca já vende ou está começando e convida para a call",
+    description: "Quem chama direto no WhatsApp: pergunta o nome (se não veio do formulário), descobre a origem (ou pergunta), entende se a marca já vende ou está começando e convida para a call",
     trigger: "WHATSAPP_FIRST_MESSAGE",
     active: false,
     actions: [...steps, ...ASKED_LINK_STEPS, ...DECLINED_STEPS],
