@@ -8,7 +8,7 @@ import { MEETING_EVENTS, appUrl } from '../scheduling/scheduling.service';
 import { askClaude } from '../contacts/claude';
 import {
   AutomationConditions, AutomationStep, DEFAULT_BOOKING_TIMEOUT_S, DEFAULT_MEETING_STATUS_TIMEOUT_S, MEETING_LATE_GRACE_MS, Reminder, StepTarget, WINDOW_MS,
-  CANDIDATE_REPLY, DECLINED_STEP, NEW_CONTACT_MS, bookingLinkStep, businessHours, declinedReply, dueReminder, giveUpAfter, meetingWaitAt, originFromAnswer, AI_ORIGINS, originFromText, originLabel, salesChannelPhrase, sameAnswer, waitPlan, waitReplyTarget, waitUntil, wantsBookingLink, extractInstagramHandle,
+  CANDIDATE_REPLY, DECLINED_STEP, NEW_CONTACT_MS, bookingLinkStep, businessHours, isFormPrefill, declinedReply, dueReminder, giveUpAfter, meetingWaitAt, originFromAnswer, AI_ORIGINS, originFromText, originLabel, salesChannelPhrase, sameAnswer, waitPlan, waitReplyTarget, waitUntil, wantsBookingLink, extractInstagramHandle,
   extractPersonName, nameFromForm, NAME_NOTE_PREFIX, fillVars, varsOf,
 } from './automation-steps';
 
@@ -216,10 +216,19 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
         const reply = await this.prisma.message.findFirst({
           where: { conversationId: e.conversationId, direction: 'INBOUND' },
           orderBy: { sentAt: 'desc' },
-          select: { content: true },
+          select: { content: true, sentAt: true },
         });
-        for (const r of waiting) await this.resume(r, reply?.content ?? '', e.conversationId);
-        this.kick();
+        // Só conta como resposta o que o contato escreveu depois da pergunta, e nunca a mensagem pronta do formulário
+        // (ela chega junto com o início do fluxo e dizia "Quero agendar", o que pulava direto para o link).
+        const isAnswer = (r: { waitingSince: Date | null }) =>
+          !!reply && !isFormPrefill(reply.content ?? '') && (!r.waitingSince || reply.sentAt > r.waitingSince);
+        let resumed = 0;
+        for (const r of waiting) {
+          if (!isAnswer(r)) { this.logger.log(`[Bots] Sessão ${r.id}: mensagem não é resposta à pergunta, segue esperando`); continue; }
+          await this.resume(r, reply?.content ?? '', e.conversationId);
+          resumed++;
+        }
+        if (resumed) this.kick();
       } else {
         await this.revive(e);
       }
@@ -930,7 +939,7 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
       orderBy: { sentAt: 'desc' },
       select: { content: true },
     });
-    return reply ? reply.content : null;
+    return reply && !isFormPrefill(reply.content ?? '') ? reply.content : null;
   }
 
   /** A última mensagem do bot nessa conversa foi um template (lembrete com a janela fechada)? */
