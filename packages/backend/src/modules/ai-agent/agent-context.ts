@@ -113,7 +113,7 @@ const STYLE_LINES = [
   '- Reaja ao que a pessoa contou com um comentário curto e de verdade, e siga para a próxima pergunta. Nunca repita ou resuma o que ela acabou de dizer.',
   '- Evite "Anotado", "Entendi perfeitamente", "Ótima pergunta", "Fico feliz em ajudar", "Pelo que você me contou".',
   '- Exemplos do tom (não copie, só se inspire):',
-  '  "Oie, Ana! tudo bem? :)"',
+  '  "Oie, Ana! :)"',
   '  "ahh legal, atacado e varejo junto então"',
   '  "e hoje os clientes chegam mais por onde? indicação, insta, anúncio…"',
   '  "faz sentido! e quando alguém chama, pergunta preço e some… vcs correm atrás depois?"',
@@ -183,6 +183,8 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
       ? '- Responda em 1 a 3 balões curtos, separados por uma linha em branco.'
       : '- Escreva uma única mensagem curta.',
     '- No máximo uma pergunta por resposta, sempre no último balão. Espere o cliente responder antes de perguntar outra coisa.',
+    '- Cumprimente só na sua primeira resposta da conversa, e sem perguntar "tudo bem?": no mesmo turno, já faça a pergunta do roteiro. Se você já cumprimentou, não cumprimente de novo.',
+    '- Nunca repita uma mensagem que você já mandou nesta conversa, nem com palavras quase iguais.',
     '- Não suponha o que o cliente não disse (por exemplo, se investe em anúncios ou quanto fatura): pergunte.',
     '- Não elogie o que você não viu (a marca, o produto, o Instagram).',
     '- Use o primeiro nome da pessoa às vezes, sem repetir a mesma abertura ("Show", "Perfeito") em toda resposta.',
@@ -206,6 +208,19 @@ export const AI_FOLLOWUP_SENDER = 'IA·lembrete';
 export const isAiSender = (name?: string | null) => name === AI_SENDER || name === AI_FOLLOWUP_SENDER;
 
 /** Separa a resposta da IA em balões e vê se ela pediu a equipe. */
+const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Tira os balões iguais (ou quase) a mensagens que a IA já mandou na conversa. */
+export function dropRepeats(bubbles: string[], previousAi: string[]): string[] {
+  const seen = new Set(previousAi.map(norm).filter(Boolean));
+  return bubbles.filter((b) => {
+    const n = norm(b);
+    if (!n || seen.has(n)) return false;
+    seen.add(n);
+    return true;
+  });
+}
+
 export function parseAgentReply(text: string): { bubbles: string[]; handoff: boolean; unknown: boolean } {
   const trimmed = (text || '').trim();
   const unknown = trimmed.includes(UNKNOWN_TAG);
