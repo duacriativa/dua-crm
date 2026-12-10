@@ -62,6 +62,7 @@ import {
   Smile, Paperclip, MessageCircle, Instagram, Circle,
   ArrowLeft, RefreshCw, Plus, X, Trash2, AlertCircle, Sparkles, FileText, StickyNote,
   Mail, BadgeCheck, Megaphone, EyeOff, RotateCcw, Mic, Square,
+  PanelRightClose, PanelRightOpen, ListFilter, ChevronDown, ChevronRight, ChevronLeft, ArrowDownUp, Layers,
 } from "lucide-react";
 import Link from "next/link";
 import { SendTemplateModal } from "@/components/whatsapp/templates";
@@ -143,7 +144,7 @@ function igHandle(raw: string) {
 interface Conversation {
   id: string; channel: Channel; status: ConversationStatus;
   externalId: string; createdAt: string; updatedAt: string;
-  contact: Contact; lastMessage?: string; unreadCount?: number;
+  contact: Contact; lastMessage?: string; unreadCount?: number; profilePicUrl?: string | null;
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -185,13 +186,35 @@ const STATUS_META: Record<ConversationStatus, { label: string; action: string; d
   ARCHIVED: { label: "Ignorada", action: "Ignorar", dot: "bg-gray-300", badge: "bg-gray-100 text-muted-foreground", item: "text-gray-600 hover:bg-gray-50" },
 };
 const STATUS_ICON: Record<ConversationStatus, typeof Clock> = { OPEN: RotateCcw, IN_PROGRESS: Clock, RESOLVED: CheckCheck, ARCHIVED: EyeOff };
+// Abas em cima da lista. UNREAD não é status: vira ?unread=1. Ignoradas fica na setinha ao lado.
 const tabs: { label: string; value: string }[] = [
   { label: "Todas", value: "ALL" },
+  { label: "Não lidas", value: "UNREAD" },
   { label: "Abertas", value: "OPEN" },
   { label: "Aguardando", value: "IN_PROGRESS" },
   { label: "Concluídas", value: "RESOLVED" },
-  { label: "Ignoradas", value: "ARCHIVED" },
 ];
+type ChannelFilter = "" | "WHATSAPP" | "INSTAGRAM";
+type SortOrder = "recent" | "oldest";
+const CHANNEL_OPTIONS: { value: ChannelFilter; label: string }[] = [
+  { value: "", label: "Todos os canais" },
+  { value: "WHATSAPP", label: "WhatsApp" },
+  { value: "INSTAGRAM", label: "Instagram" },
+];
+const SORT_OPTIONS: { value: SortOrder; label: string }[] = [
+  { value: "recent", label: "Mais recentes" },
+  { value: "oldest", label: "Mais antigas" },
+];
+// Selo redondo do canal no canto da foto (verde WhatsApp, colorido Instagram)
+function ChannelBadge({ channel, size = "sm" }: { channel: Channel; size?: "sm" | "md" }) {
+  const box = size === "md" ? "w-7 h-7" : "w-[18px] h-[18px]";
+  const icon = size === "md" ? "w-4 h-4" : "w-2.5 h-2.5";
+  if (channel === "INSTAGRAM")
+    return <span className={`${box} rounded-full flex items-center justify-center text-white bg-gradient-to-tr from-amber-400 via-pink-500 to-purple-600`}><Instagram className={icon} /></span>;
+  if (channel === "WHATSAPP")
+    return <span className={`${box} rounded-full flex items-center justify-center text-white bg-green-500`}><MessageCircle className={icon} /></span>;
+  return <span className={`${box} rounded-full flex items-center justify-center text-white bg-gray-400`}><Circle className={icon} /></span>;
+}
 
 const QUOTED_LABEL: Record<string, string> = { IMAGE: "📷 Imagem", VIDEO: "🎥 Vídeo", AUDIO: "🎵 Áudio", DOCUMENT: "📄 Documento" };
 
@@ -202,6 +225,18 @@ function ConversasInner() {
 
   const [activeTab, setActiveTab] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>("");
+  const [sortOrder, setSortOrder] = useState<SortOrder>("recent");
+  const [unreadTotal, setUnreadTotal] = useState(0);
+  const [filterMenu, setFilterMenu] = useState<null | "root" | "sort" | "channel">(null);
+  const [moreTabsOpen, setMoreTabsOpen] = useState(false);
+  // Painel da direita (dados do contato) aberto ou recolhido; fica salvo neste navegador
+  const [infoOpen, setInfoOpen] = useState(true);
+  useEffect(() => { try { setInfoOpen(localStorage.getItem("dua-conversas-painel") !== "0"); } catch {} }, []);
+  const toggleInfo = () => setInfoOpen((v) => {
+    try { localStorage.setItem("dua-conversas-painel", v ? "0" : "1"); } catch {}
+    return !v;
+  });
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Conversation | null>(null);
@@ -327,7 +362,10 @@ function ConversasInner() {
   // para uma das cópias e o clique num item do menu fecharia o menu antes de agir
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (!(e.target as Element).closest?.("[data-chat-menu]")) setShowChatMenu(false);
+      const t = e.target as Element;
+      if (!t.closest?.("[data-chat-menu]")) setShowChatMenu(false);
+      if (!t.closest?.("[data-filter-menu]")) setFilterMenu(null);
+      if (!t.closest?.("[data-more-tabs]")) setMoreTabsOpen(false);
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
@@ -455,20 +493,24 @@ function ConversasInner() {
   const fetchConversations = useCallback(async () => {
     try {
       const params = new URLSearchParams();
-      if (activeTab !== "ALL") params.set("status", activeTab);
+      if (activeTab === "UNREAD") params.set("unread", "1");
+      else if (activeTab !== "ALL") params.set("status", activeTab);
       if (search) params.set("search", search);
+      if (channelFilter) params.set("channel", channelFilter);
+      if (sortOrder !== "recent") params.set("sort", sortOrder);
       params.set("limit", "50");
 
       const res = await authFetch(`${API_URL}/api/v1/conversations?${params}`, { headers: authHeaders() });
       if (!res.ok) return;
       const data = await res.json();
       setConversations(data.conversations ?? []);
+      setUnreadTotal(data.unreadTotal ?? 0);
     } catch {
       // silently fail — backend pode estar subindo
     } finally {
       setLoading(false);
     }
-  }, [activeTab, search]);
+  }, [activeTab, search, channelFilter, sortOrder]);
 
   useEffect(() => {
     setLoading(true);
@@ -1128,34 +1170,135 @@ function ConversasInner() {
   };
 
   // ── Conversation List ─────────────────────────────────────────────────────
+  const filterCount = (channelFilter ? 1 : 0) + (sortOrder !== "recent" ? 1 : 0);
+  const menuRow = "w-full flex items-center gap-3 px-3 py-2.5 text-sm text-gray-800 hover:bg-gray-50 rounded-xl text-left";
+  const pick = (fn: () => void) => { fn(); setFilterMenu(null); };
+  const chip = (on: boolean) =>
+    `shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${on ? "bg-brand-100 text-brand-700" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`;
+
   const ConvList = (
-    <aside className="w-full lg:w-80 flex flex-col border-r border-gray-200 bg-white shrink-0 h-full">
+    <aside className="w-full lg:w-80 2xl:w-96 flex flex-col border-r border-gray-200 bg-white shrink-0 h-full">
       <div className="px-4 pt-4 pb-3 border-b border-gray-100">
         <div className="flex items-center justify-between mb-3">
-          <h1 className="text-lg font-bold text-gray-900">Conversas</h1>
+          <h1 className="text-xl font-bold text-gray-900">Conversas</h1>
           <div className="flex items-center gap-1">
-            <button onClick={() => { setNewConvPhone(""); setNewConvName(""); setNewConvMessage(""); setShowNewConv(true); }}
-              className="p-1.5 text-brand-600 hover:bg-brand-50 rounded-xl" title="Nova conversa">
-              <Plus className="w-4 h-4" />
-            </button>
-            <button onClick={fetchConversations} className="p-1.5 text-muted-foreground hover:text-gray-700 rounded-xl hover:bg-gray-100" title="Atualizar">
+            {/* Filtrar e ordenar */}
+            <div className="relative" data-filter-menu>
+              <button onClick={() => setFilterMenu(filterMenu ? null : "root")} title="Filtrar e ordenar"
+                className={`relative p-2 rounded-full transition-colors ${filterMenu || filterCount ? "bg-gray-100 text-gray-900" : "text-gray-500 hover:text-gray-900 hover:bg-gray-100"}`}>
+                <ListFilter className="w-[18px] h-[18px]" />
+                {filterCount > 0 && <span className="absolute -top-0.5 -right-0.5 bg-brand-600 text-white text-[9px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{filterCount}</span>}
+              </button>
+              {filterMenu && (
+                <div className="absolute right-0 lg:left-0 lg:right-auto top-full mt-2 w-72 bg-white border border-gray-200 rounded-2xl shadow-xl z-30 p-1.5">
+                  {filterMenu === "root" ? (
+                    <>
+                      <p className="px-3 pt-2 pb-1.5 text-sm font-semibold text-gray-900">Filtrar e ordenar</p>
+                      <button className={menuRow} onClick={() => setFilterMenu("sort")}>
+                        <ArrowDownUp className="w-4 h-4 text-gray-500" /><span className="flex-1">Ordenar por</span>
+                        <span className="text-xs text-muted-foreground">{SORT_OPTIONS.find((o) => o.value === sortOrder)?.label}</span><ChevronRight className="w-4 h-4 text-gray-300" />
+                      </button>
+                      <div className="my-1 border-t border-gray-100" />
+                      <button className={menuRow} onClick={() => setFilterMenu("channel")}>
+                        <Layers className="w-4 h-4 text-gray-500" /><span className="flex-1">Canal</span>
+                        <span className="text-xs text-muted-foreground">{CHANNEL_OPTIONS.find((o) => o.value === channelFilter)?.label}</span><ChevronRight className="w-4 h-4 text-gray-300" />
+                      </button>
+                      {filterCount > 0 && (
+                        <>
+                          <div className="my-1 border-t border-gray-100" />
+                          <button className={`${menuRow} text-gray-500`} onClick={() => pick(() => { setChannelFilter(""); setSortOrder("recent"); })}>
+                            <X className="w-4 h-4" />Limpar filtros
+                          </button>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <button onClick={() => setFilterMenu("root")} className="w-full flex items-center gap-2 px-3 pt-2 pb-1.5 text-sm font-semibold text-gray-900">
+                        <ChevronLeft className="w-4 h-4 text-gray-500" />
+                        {filterMenu === "sort" ? "Ordenar por" : "Canal"}
+                      </button>
+                      {filterMenu === "sort" && SORT_OPTIONS.map((o) => (
+                        <button key={o.value} className={menuRow} onClick={() => pick(() => setSortOrder(o.value))}>
+                          <span className="flex-1">{o.label}</span>{sortOrder === o.value && <Check className="w-4 h-4 text-brand-600" />}
+                        </button>
+                      ))}
+                      {filterMenu === "channel" && CHANNEL_OPTIONS.map((o) => (
+                        <button key={o.value} className={menuRow} onClick={() => pick(() => setChannelFilter(o.value))}>
+                          {o.value ? <ChannelBadge channel={o.value} size="md" /> : <span className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center"><MessageCircle className="w-4 h-4 text-gray-500" /></span>}
+                          <span className={`flex-1 ${o.value ? "" : "font-semibold"}`}>{o.label}</span>{channelFilter === o.value && <Check className="w-4 h-4 text-brand-600" />}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+            <button onClick={fetchConversations} className="p-2 text-gray-500 hover:text-gray-900 rounded-full hover:bg-gray-100" title="Atualizar">
               <RefreshCw className="w-4 h-4" />
+            </button>
+            <button onClick={() => { setNewConvPhone(""); setNewConvName(""); setNewConvMessage(""); setShowNewConv(true); }}
+              className="ml-1 w-9 h-9 flex items-center justify-center bg-gray-900 text-white hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200 rounded-full" title="Nova conversa">
+              <Plus className="w-5 h-5" />
             </button>
           </div>
         </div>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar conversa..." className="w-full pl-9 pr-4 py-2 text-sm text-gray-900 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar conversa..." className="w-full pl-9 pr-4 py-2 text-sm text-gray-900 bg-gray-100 border border-transparent rounded-full focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white" />
         </div>
       </div>
 
-      <div className="flex border-b border-gray-100 px-2 pt-1 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
-        {tabs.map((tab) => (
-          <button key={tab.value} onClick={() => setActiveTab(tab.value)} className={`px-3 py-2 text-xs font-semibold whitespace-nowrap rounded-t-lg transition-colors ${activeTab === tab.value ? "text-brand-600 border-b-2 border-brand-600" : "text-muted-foreground hover:text-gray-700"}`}>
-            {tab.label}
+      {/* Abas em formato de pílula + setinha com Ignoradas e atalhos de canal */}
+      <div className="flex items-center gap-1.5 px-3 py-2.5 border-b border-gray-100">
+        <div className="flex-1 flex gap-1.5 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+          {tabs.map((tab) => (
+            <button key={tab.value} onClick={() => setActiveTab(tab.value)} className={chip(activeTab === tab.value)}>
+              {tab.label}
+              {tab.value === "UNREAD" && unreadTotal > 0 && (
+                <span className="bg-brand-600 text-white text-[10px] font-bold rounded-full px-1.5 min-w-[18px] text-center">{unreadTotal > 99 ? "99+" : unreadTotal}</span>
+              )}
+            </button>
+          ))}
+          {activeTab === "ARCHIVED" && <button className={chip(true)}>Ignoradas</button>}
+        </div>
+        <div className="relative shrink-0" data-more-tabs>
+          <button onClick={() => setMoreTabsOpen((v) => !v)} title="Mais filtros"
+            className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${moreTabsOpen ? "bg-gray-200 text-gray-900" : "bg-gray-100 text-gray-500 hover:bg-gray-200"}`}>
+            <ChevronDown className="w-4 h-4" />
           </button>
-        ))}
+          {moreTabsOpen && (
+            <div className="absolute right-0 top-full mt-2 w-52 bg-white border border-gray-200 rounded-2xl shadow-xl z-30 p-1.5">
+              <button className={menuRow} onClick={() => { setActiveTab("ARCHIVED"); setMoreTabsOpen(false); }}>
+                <EyeOff className="w-4 h-4 text-gray-500" /><span className="flex-1">Ignoradas</span>{activeTab === "ARCHIVED" && <Check className="w-4 h-4 text-brand-600" />}
+              </button>
+              <div className="my-1 border-t border-gray-100" />
+              {(["INSTAGRAM", "WHATSAPP"] as const).map((ch) => (
+                <button key={ch} className={menuRow} onClick={() => { setChannelFilter(channelFilter === ch ? "" : ch); setMoreTabsOpen(false); }}>
+                  <ChannelBadge channel={ch} /><span className="flex-1">{ch === "INSTAGRAM" ? "Instagram" : "WhatsApp"}</span>
+                  {channelFilter === ch && <Check className="w-4 h-4 text-brand-600" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Filtros ligados, com X para tirar */}
+      {filterCount > 0 && (
+        <div className="flex flex-wrap gap-1.5 px-3 py-2 border-b border-gray-100 bg-gray-50/60">
+          {channelFilter && (
+            <button onClick={() => setChannelFilter("")} className="inline-flex items-center gap-1 pl-1 pr-2 py-0.5 rounded-full bg-white border border-gray-200 text-[11px] font-medium text-gray-700 hover:border-gray-300">
+              <ChannelBadge channel={channelFilter} />{channelFilter === "INSTAGRAM" ? "Instagram" : "WhatsApp"}<X className="w-3 h-3 text-muted-foreground" />
+            </button>
+          )}
+          {sortOrder !== "recent" && (
+            <button onClick={() => setSortOrder("recent")} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-gray-200 text-[11px] font-medium text-gray-700 hover:border-gray-300">
+              <ArrowDownUp className="w-3 h-3 text-muted-foreground" />Mais antigas<X className="w-3 h-3 text-muted-foreground" />
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto">
         {loading ? (
@@ -1164,25 +1307,32 @@ function ConversasInner() {
             <p className="text-xs">Carregando...</p>
           </div>
         ) : conversations.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
+          <div className="flex flex-col items-center justify-center h-40 text-muted-foreground px-6 text-center">
             <MessageCircle className="w-8 h-8 mb-2 opacity-30" />
             <p className="text-sm">Nenhuma conversa</p>
-            <p className="text-xs mt-1 opacity-60">As mensagens do WhatsApp aparecerão aqui</p>
+            <p className="text-xs mt-1 opacity-60">{filterCount > 0 || activeTab !== "ALL" ? "Nada com esses filtros. Tente outra aba ou limpe os filtros." : "As mensagens do WhatsApp e do Instagram aparecem aqui."}</p>
           </div>
         ) : (
           conversations.map((conv) => (
             <button key={conv.id} onClick={() => selectConversation(conv)} className={`w-full flex items-start gap-3 px-4 py-3.5 text-left border-b border-gray-50 hover:bg-gray-50 transition-colors ${selected?.id === conv.id ? "bg-brand-50 border-l-2 border-l-brand-500" : ""}`}>
               <div className="relative shrink-0">
-                <div className="w-10 h-10 rounded-full bg-brand-100 text-brand-600 font-bold text-sm flex items-center justify-center">{conv.contact.name.charAt(0).toUpperCase()}</div>
-                <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${STATUS_META[conv.status].dot}`} />
+                {conv.profilePicUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={conv.profilePicUrl} alt="" className="w-11 h-11 rounded-full object-cover bg-gray-100"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; (e.currentTarget.nextElementSibling as HTMLElement | null)?.classList.remove("hidden"); }} />
+                ) : null}
+                <div className={`${conv.profilePicUrl ? "hidden " : ""}w-11 h-11 rounded-full bg-brand-100 text-brand-600 font-bold text-sm flex items-center justify-center`}>{conv.contact.name.charAt(0).toUpperCase()}</div>
+                <span className="absolute -bottom-0.5 -right-0.5 rounded-full ring-2 ring-white"><ChannelBadge channel={conv.channel} /></span>
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-sm font-semibold text-gray-900 truncate">{conv.contact.name}</span>
-                  <span className="text-xs text-muted-foreground shrink-0">{timeAgo(conv.updatedAt)}</span>
+                  <span className={`text-sm truncate text-gray-900 ${(conv.unreadCount || 0) > 0 ? "font-bold" : "font-semibold"}`}>{conv.contact.name}</span>
+                  <span className={`flex items-center gap-1 text-xs shrink-0 ${(conv.unreadCount || 0) > 0 ? "text-brand-600 font-semibold" : "text-muted-foreground"}`}>
+                    <span title={STATUS_META[conv.status].label} className={`w-1.5 h-1.5 rounded-full ${STATUS_META[conv.status].dot}`} />
+                    {timeAgo(conv.updatedAt)}
+                  </span>
                 </div>
                 <div className="flex items-center gap-1 mt-0.5">
-                  {channelIcon(conv.channel)}
                   <p className="text-xs text-gray-500 truncate flex-1">{conv.lastMessage ?? "Sem mensagens"}</p>
                   {(conv.unreadCount || 0) > 0 && (
                     <span className="bg-brand-600 text-white text-[10px] font-bold rounded-full px-1.5 py-0.5 min-w-[18px] text-center shrink-0">{conv.unreadCount}</span>
@@ -1273,6 +1423,11 @@ function ConversasInner() {
               </div>
             )}
           </div>
+          <button onClick={toggleInfo} title={infoOpen ? "Recolher dados do contato" : "Mostrar dados do contato"}
+            aria-label={infoOpen ? "Recolher dados do contato" : "Mostrar dados do contato"} aria-pressed={infoOpen}
+            className="hidden lg:flex p-2 rounded-xl hover:bg-gray-100 text-gray-500">
+            {infoOpen ? <PanelRightClose className="w-[18px] h-[18px]" /> : <PanelRightOpen className="w-[18px] h-[18px]" />}
+          </button>
         </div>
       </div>
 
@@ -1817,7 +1972,7 @@ function ConversasInner() {
         <div className="flex w-full h-full">
           {ConvList}
           {ChatPanel}
-          {selected && InfoPanel}
+          {selected && infoOpen && InfoPanel}
         </div>
       ) : (
         /* Mobile: 1 coluna por vez */

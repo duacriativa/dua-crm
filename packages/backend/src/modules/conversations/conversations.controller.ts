@@ -9,7 +9,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 export class ConversationsController {
   constructor(private readonly conversationsService: ConversationsService) {}
 
-  /** GET /conversations?status=OPEN&search=ana&page=1&limit=30 */
+  /** GET /conversations?status=OPEN&search=ana&channel=WHATSAPP&unread=1&sort=oldest&page=1&limit=30 */
   @Get()
   findAll(
     @Request() req: any,
@@ -17,10 +17,16 @@ export class ConversationsController {
     @Query('search') search?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('channel') channel?: string,
+    @Query('unread') unread?: string,
+    @Query('sort') sort?: string,
   ) {
     return this.conversationsService.findAll(req.user.tenantId, {
       status,
       search,
+      channel,
+      unread: unread === '1' || unread === 'true',
+      sort,
       page: page ? parseInt(page, 10) : 1,
       limit: limit ? parseInt(limit, 10) : 30,
     });

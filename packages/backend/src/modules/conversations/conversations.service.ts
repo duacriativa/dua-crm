@@ -39,7 +39,10 @@ export class ConversationsService {
 
   async findAll(
     tenantId: string,
-    filters?: { status?: string; search?: string; page?: number; limit?: number },
+    filters?: {
+      status?: string; search?: string; page?: number; limit?: number;
+      channel?: string; unread?: boolean; sort?: string;
+    },
   ) {
     const page = filters?.page ?? 1;
     const limit = Math.min(filters?.limit ?? 30, 100);
@@ -47,9 +50,21 @@ export class ConversationsService {
 
     const where: any = { tenantId };
 
+    // Canal: WhatsApp ou Instagram (sem filtro = todos)
+    if (filters?.channel === 'WHATSAPP' || filters?.channel === 'INSTAGRAM') where.channel = filters.channel;
+
+    // Base do número da aba "Não lidas": mesmo canal, sem olhar o status nem a busca
+    const unreadWhere = {
+      ...where,
+      status: { not: 'ARCHIVED' as const },
+      messages: { some: { direction: 'INBOUND' as const, readAt: null } },
+    };
+
     // "Todas" não mostra as ignoradas (ARCHIVED); elas têm aba própria
     const status = this.normalizeStatus(filters?.status);
     where.status = status ?? { not: 'ARCHIVED' };
+
+    if (filters?.unread) where.messages = { some: { direction: 'INBOUND', readAt: null } };
 
     if (filters?.search) {
       where.contact = {
@@ -61,12 +76,12 @@ export class ConversationsService {
       };
     }
 
-    const [conversations, total] = await Promise.all([
+    const [conversations, total, unreadTotal] = await Promise.all([
       this.prisma.conversation.findMany({
         where,
         skip,
         take: limit,
-        orderBy: { updatedAt: 'desc' },
+        orderBy: { updatedAt: filters?.sort === 'oldest' ? 'asc' : 'desc' },
         include: {
           contact: {
             select: { id: true, name: true, phone: true, instagramHandle: true, email: true, tags: true, segment: true, profilePicUrl: true, qualification: true, type: true },
@@ -74,6 +89,7 @@ export class ConversationsService {
         },
       }),
       this.prisma.conversation.count({ where }),
+      this.prisma.conversation.count({ where: unreadWhere }),
     ]);
 
     // Conta não lidas (mensagens INBOUND sem readAt) numa única consulta
@@ -97,7 +113,7 @@ export class ConversationsService {
       unreadCount: unreadByConv.get(conv.id) ?? 0,
     }));
 
-    return { conversations: convsWithMeta, total, page, limit };
+    return { conversations: convsWithMeta, total, unreadTotal, page, limit };
   }
 
   /**
