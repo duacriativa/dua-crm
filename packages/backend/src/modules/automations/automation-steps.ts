@@ -303,8 +303,8 @@ const newId = () => `s${Math.random().toString(36).slice(2, 8)}`;
  */
 export function sanitizeSteps(input: any, strict = true): AutomationStep[] {
   if (!Array.isArray(input) || input.length === 0) throw new Error('O bot precisa de pelo menos um passo.');
-  // A pré-qualificação do WhatsApp já passa de 40 (com os blocos de link, recusa e nome)
-  if (input.length > 60) throw new Error('Máximo de 60 passos.');
+  // A pré-qualificação do WhatsApp em produção tem 79 passos (link, recusa, faturamento, Plano 90 dias, nome)
+  if (input.length > 120) throw new Error('Máximo de 120 passos.');
   const secs = (v: any, max: number) => {
     const n = Math.round(Number(v));
     if (!Number.isFinite(n) || n < 0 || n > max) throw new Error('Tempo de espera inválido.');
@@ -699,7 +699,11 @@ export function varsOf(name: string | null, phone: string | null, extra: Record<
  */
 export function fillVars(text: string, vars: Record<string, string>) {
   return (text || '')
-    // Nome vazio de propósito (ainda não confirmado): tira o nome e a vírgula antes, sem apagar a linha
+    // Nome vazio de propósito (ainda não confirmado): tira o nome sem apagar a linha.
+    // No começo da frase leva junto a vírgula de depois ("{{primeiro_nome}}, se preferir" → "Se preferir")…
+    .replace(/(^|[\n.!?]\s*)\{\{\s*(primeiro_nome|nome)\s*\}\}\s*[,:]?\s*(\S?)/gi, (all, pre, k, next) =>
+      (vars[String(k).toLowerCase()] === '' ? pre + next.toUpperCase() : all))
+    // …no meio, a vírgula de antes ("Oi, {{primeiro_nome}}!" → "Oi!")
     .replace(/(,\s*|\s+)?\{\{\s*(primeiro_nome|nome)\s*\}\}/gi, (all, _pre, k) => (vars[String(k).toLowerCase()] === '' ? '' : all))
     .split('\n')
     .flatMap((line) => {
