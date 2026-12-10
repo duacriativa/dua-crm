@@ -1,21 +1,24 @@
 "use client";
 
-import { useState, useEffect, useRef, type ComponentType } from "react";
+import { useState, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { NotificationsBell } from "@/components/notifications/notifications-bell";
 import api from "@/lib/api";
+import { BrandLogo } from "@/components/ui/brand";
+import { aplicarTema, temaAtual, TEMA_EVENTO, type TemaId } from "@/lib/tema";
 import {
   LayoutDashboard, MessageCircle, Users,
-  Settings, ChevronLeft, ChevronRight, LogOut, Kanban,
-  Menu, X, DollarSign, FileText, Plus,
+  Settings, ChevronRight, LogOut, Kanban,
+  Menu, X, DollarSign, FileText,
   Calendar, Bot, Megaphone, Workflow,
-  ChevronUp, ChevronDown, User, CreditCard, ClipboardList, ListChecks, Contact,
+  ChevronDown, ClipboardList, ListChecks, Contact,
+  Moon, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 
 type Icon = ComponentType<{ className?: string }>;
 type SubItem = { label: string; href?: string; soon?: boolean };
 type GroupItem = { icon: Icon; label: string; href?: string; children?: SubItem[] };
-type NavItem = { icon: Icon; label: string; href?: string; badge?: number; group?: GroupItem[] };
+type NavItem = { icon: Icon; label: string; href?: string; badge?: number; group?: GroupItem[]; section?: string };
 
 /* Automações no estilo do Kommo: Bots, Modelos (chat/email) e Transmissão */
 const automationItems: GroupItem[] = [
@@ -28,18 +31,42 @@ const automationItems: GroupItem[] = [
 ];
 
 const navItems: NavItem[] = [
-  { icon: LayoutDashboard, label: "Dashboard",     href: "/dashboard" },
-  { icon: Users,           label: "Clientes",      href: "/dashboard/contatos" },
-  { icon: Contact,         label: "Cadastros",     href: "/dashboard/cadastros" },
-  { icon: Kanban,          label: "Funil",         href: "/dashboard/funil" },
-  { icon: MessageCircle,   label: "Conversas",     href: "/dashboard/conversas", badge: 12 },
-  { icon: ListChecks,      label: "Tarefas",       href: "/dashboard/tarefas" },
-  { icon: Calendar,        label: "Agenda",        href: "/dashboard/agenda" },
-  { icon: Workflow,        label: "Automações",    group: automationItems },
-  { icon: DollarSign,      label: "Financeiro",    href: "/dashboard/financeiro" },
-  { icon: ClipboardList,   label: "Planos 90 dias", href: "/dashboard/planos" },
-  { icon: Settings,        label: "Configurações", href: "/dashboard/configuracoes" },
+  { icon: LayoutDashboard, label: "Dashboard",      href: "/dashboard",               section: "Vendas" },
+  { icon: Users,           label: "Clientes",       href: "/dashboard/contatos",      section: "Vendas" },
+  { icon: Contact,         label: "Cadastros",      href: "/dashboard/cadastros",     section: "Vendas" },
+  { icon: Kanban,          label: "Funil",          href: "/dashboard/funil",         section: "Vendas" },
+  { icon: MessageCircle,   label: "Conversas",      href: "/dashboard/conversas",     section: "Vendas", badge: 12 },
+  { icon: ListChecks,      label: "Tarefas",        href: "/dashboard/tarefas",       section: "Vendas" },
+  { icon: Calendar,        label: "Agenda",         href: "/dashboard/agenda",        section: "Vendas" },
+  { icon: Workflow,        label: "Automações",     group: automationItems,           section: "Gestão" },
+  { icon: DollarSign,      label: "Financeiro",     href: "/dashboard/financeiro",    section: "Gestão" },
+  { icon: ClipboardList,   label: "Planos 90 dias", href: "/dashboard/planos",        section: "Gestão" },
+  { icon: Settings,        label: "Configurações",  href: "/dashboard/configuracoes", section: "Gestão" },
 ];
+
+/* ── Quem está logado (nome, papel, empresa) ── */
+type Usuario = { id: string; name: string; email: string; role: string; tenant?: { name: string; plan?: string } };
+const ROLE_LABELS: Record<string, string> = { OWNER: "Dono", ADMIN: "Gestor", AGENT: "Atendente" };
+let usuarioCache: Promise<Usuario | null> | null = null;
+
+function useUsuario() {
+  const [u, setU] = useState<Usuario | null>(null);
+  useEffect(() => {
+    usuarioCache ??= api.get<Usuario>("/users/me").then((r) => r.data).catch(() => { usuarioCache = null; return null; });
+    usuarioCache.then(setU);
+  }, []);
+  return u;
+}
+
+const subtitulo = (u: Usuario | null) =>
+  u ? [ROLE_LABELS[u.role] ?? u.role, u.tenant?.name].filter(Boolean).join(" · ") : "";
+
+function logout(router: ReturnType<typeof useRouter>) {
+  usuarioCache = null;
+  localStorage.removeItem("access_token");
+  localStorage.removeItem("refresh_token");
+  router.push("/login");
+}
 
 /** Tarefas abertas do comercial (contador do menu): a cada minuto e quando a tela Tarefas muda algo. */
 function useTaskCount() {
@@ -63,11 +90,27 @@ const isPathActive = (pathname: string, href?: string) =>
 const groupActive = (pathname: string, group: GroupItem[]) =>
   group.some(g => isPathActive(pathname, g.href) || g.children?.some(c => isPathActive(pathname, c.href)));
 
-const itemCls = (active: boolean) =>
-  `w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? "bg-sidebar-accent text-foreground font-semibold" : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground"}`;
+/** Item ativo: fundo roxo com texto branco. */
+const itemCls = (active: boolean, collapsed = false) =>
+  `w-full flex items-center gap-3 ${collapsed ? "justify-center px-0 h-11" : "px-3.5 h-11"} rounded-xl text-[15px] transition-colors ${active ? "bg-primary text-primary-foreground font-semibold" : "font-medium text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground"}`;
 
 const flyoutItemCls = (active: boolean) =>
-  `w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm whitespace-nowrap transition-colors text-left ${active ? "bg-primary/15 text-primary font-semibold" : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground"}`;
+  `w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm whitespace-nowrap transition-colors text-left ${active ? "bg-primary/15 text-foreground font-semibold" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground"}`;
+
+/** Contador do menu: grafite, para aparecer também sobre o item ativo roxo. */
+const Badge = ({ n, small = false }: { n: number; small?: boolean }) => (
+  <span className={`bg-[#121212] text-white dark:bg-white dark:text-[#121212] font-bold rounded-full text-center ${small ? "text-[9px] w-4 h-4 flex items-center justify-center" : "text-[10px] px-1.5 py-0.5 min-w-[18px]"}`}>{n}</span>
+);
+
+/** Título pequeno em caixa alta separando os grupos do menu. */
+const SectionLabel = ({ label, collapsed }: { label: string; collapsed?: boolean }) =>
+  collapsed
+    ? <div className="h-6" />
+    : <p className="px-3.5 pt-6 pb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</p>;
+
+/** Mostra o título da seção quando ela muda de um item para o próximo. */
+const sectionStart = (items: NavItem[], i: number) =>
+  items[i].section && items[i].section !== items[i - 1]?.section ? items[i].section : null;
 
 const SoonTag = () => (
   <span className="ml-auto text-[10px] font-semibold uppercase tracking-wide text-muted-foreground bg-muted/60 rounded-full px-1.5 py-0.5">em breve</span>
@@ -115,16 +158,16 @@ function FlyoutGroup({ item, collapsed }: { item: NavItem; collapsed: boolean })
     <>
       <button ref={btnRef} onClick={toggle} title={collapsed ? item.label : undefined}
         aria-haspopup="menu" aria-expanded={open}
-        className={itemCls(active || open)}>
-        <item.icon className="w-4 h-4 shrink-0" />
+        className={itemCls(active, collapsed)}>
+        <item.icon className="w-5 h-5 shrink-0" />
         {!collapsed && <span className="flex-1 text-left">{item.label}</span>}
-        {!collapsed && <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${open ? "translate-x-0.5" : ""}`} />}
+        {!collapsed && <ChevronRight className={`w-4 h-4 transition-transform ${active ? "" : "text-muted-foreground"} ${open ? "translate-x-0.5" : ""}`} />}
       </button>
 
       {open && (
         <div ref={panelRef} role="menu" className="fixed z-50 flex items-start gap-2" style={{ top, left }}>
-          <div className="w-56 bg-sidebar border border-sidebar-border rounded-xl shadow-2xl p-1.5">
-            <p className="px-3 pt-1.5 pb-2 text-xs font-medium text-muted-foreground border-b border-sidebar-border mb-1">{item.label}</p>
+          <div className="w-56 bg-popover border border-border rounded-xl shadow-lg p-1.5">
+            <p className="px-3 pt-1.5 pb-2 text-xs font-medium text-muted-foreground border-b border-border mb-1">{item.label}</p>
             {group.map(g => {
               const gActive = isPathActive(pathname, g.href) || !!g.children?.some(c => isPathActive(pathname, c.href));
               return (
@@ -140,8 +183,8 @@ function FlyoutGroup({ item, collapsed }: { item: NavItem; collapsed: boolean })
             })}
           </div>
           {subGroup?.children && (
-            <div className="w-56 bg-sidebar border border-sidebar-border rounded-xl shadow-2xl p-1.5" style={{ marginTop: 44 }}>
-              <p className="px-3 pt-1.5 pb-2 text-xs font-medium text-muted-foreground border-b border-sidebar-border mb-1">{subGroup.label}</p>
+            <div className="w-56 bg-popover border border-border rounded-xl shadow-lg p-1.5" style={{ marginTop: 44 }}>
+              <p className="px-3 pt-1.5 pb-2 text-xs font-medium text-muted-foreground border-b border-border mb-1">{subGroup.label}</p>
               {subGroup.children.map(c => (
                 <button key={c.label} role="menuitem" disabled={c.soon}
                   onClick={() => c.href && go(c.href)}
@@ -169,7 +212,7 @@ function MobileGroup({ item }: { item: NavItem }) {
   return (
     <div>
       <button onClick={() => setOpen(o => !o)}
-        className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all text-left ${active ? "text-foreground font-semibold" : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground"}`}>
+        className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-colors text-left ${active ? "text-foreground font-semibold" : "font-medium text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground"}`}>
         <item.icon className="w-5 h-5 shrink-0" />
         <span className="flex-1">{item.label}</span>
         <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
@@ -202,120 +245,139 @@ function MobileGroup({ item }: { item: NavItem }) {
   );
 }
 
-function UserFooter({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
+/** Avatar com nome no topo, à direita: configurações, tema escuro e sair. */
+export function UserMenu() {
   const [open, setOpen] = useState(false);
   const router = useRouter();
+  const me = useUsuario();
+  const ref = useRef<HTMLDivElement>(null);
+  const go = (href: string) => { router.push(href); setOpen(false); };
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+
   return (
-    <div className="px-3 pb-4 pt-3 border-t border-sidebar-border relative">
-      <button onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-sidebar-accent/60 transition-all">
-        <div className="w-8 h-8 rounded-xl bg-gradient-primary flex items-center justify-center text-sm font-semibold text-white shrink-0">D</div>
-        {!collapsed && (
-          <>
-            <div className="flex-1 min-w-0 text-left">
-              <p className="text-sm font-medium text-foreground truncate">Daniel</p>
-              <p className="text-xs text-muted-foreground truncate">Plano PRO</p>
-            </div>
-            <ChevronUp className={`w-4 h-4 text-muted-foreground transition-transform ${open ? "" : "rotate-180"}`} />
-          </>
-        )}
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
+        className="flex items-center gap-2.5 pl-1.5 pr-2 py-1.5 rounded-xl hover:bg-muted transition-colors">
+        <Avatar name={me?.name} />
+        <span className="hidden md:block text-left min-w-0 max-w-[11rem]">
+          <span className="block text-sm font-semibold text-foreground leading-tight truncate">{me?.name}</span>
+          <span className="block text-[11px] text-muted-foreground leading-tight truncate">{subtitulo(me)}</span>
+        </span>
+        <ChevronDown className={`hidden md:block w-4 h-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
-      {open && !collapsed && (
-        <div className="absolute bottom-full left-3 right-3 mb-1 bg-sidebar border border-sidebar-border rounded-xl shadow-2xl overflow-hidden z-50">
-          <button onClick={() => { router.push("/dashboard/configuracoes"); setOpen(false); }}
-            className="w-full flex items-center gap-3 px-4 py-3 text-sm text-sidebar-foreground hover:bg-sidebar-accent/60 transition-colors">
-            <User className="w-4 h-4 shrink-0" />
-            <span>Meu perfil</span>
-          </button>
-          <button onClick={() => { router.push("/dashboard/configuracoes"); setOpen(false); }}
-            className="w-full flex items-center gap-3 px-4 py-3 text-sm text-sidebar-foreground hover:bg-sidebar-accent/60 transition-colors">
-            <CreditCard className="w-4 h-4 shrink-0" />
-            <span>Assinatura</span>
-          </button>
-          <button onClick={() => { router.push("/dashboard/configuracoes"); setOpen(false); }}
-            className="w-full flex items-center gap-3 px-4 py-3 text-sm text-sidebar-foreground hover:bg-sidebar-accent/60 transition-colors">
-            <Settings className="w-4 h-4 shrink-0" />
-            <span>Configurações</span>
-          </button>
-          <div className="h-px bg-sidebar-border mx-3" />
-          <button onClick={onLogout}
-            className="w-full flex items-center gap-3 px-4 py-3 text-sm text-destructive hover:bg-destructive/10 transition-colors">
-            <LogOut className="w-4 h-4 shrink-0" />
-            <span>Sair</span>
-          </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-full mt-2 w-64 bg-popover border border-border rounded-xl shadow-lg overflow-hidden z-50 py-1.5">
+          <div className="md:hidden px-4 py-2.5 mb-1 border-b border-border">
+            <p className="text-sm font-semibold text-foreground truncate">{me?.name}</p>
+            <p className="text-xs text-muted-foreground truncate">{subtitulo(me)}</p>
+          </div>
+          <MenuItem icon={Settings} onClick={() => go("/dashboard/configuracoes")}>Configurações</MenuItem>
+          <TemaEscuroItem />
+          <div className="h-px bg-border my-1.5" />
+          <MenuItem icon={LogOut} danger onClick={() => logout(router)}>Sair</MenuItem>
         </div>
       )}
     </div>
   );
 }
 
-function DesktopSidebar({ tasks }: { tasks: number }) {
-  const [collapsed, setCollapsed] = useState(false);
+function MenuItem({ icon: Icon, children, onClick, danger }: { icon: Icon; children: ReactNode; onClick: () => void; danger?: boolean }) {
+  return (
+    <button role="menuitem" onClick={onClick}
+      className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm transition-colors ${danger ? "text-destructive hover:bg-destructive/10" : "text-foreground hover:bg-muted"}`}>
+      <Icon className={`w-4 h-4 shrink-0 ${danger ? "" : "text-muted-foreground"}`} />
+      <span>{children}</span>
+    </button>
+  );
+}
+
+/** Liga e desliga o tema escuro sem sair da tela. */
+function TemaEscuroItem() {
+  const [tema, setTema] = useState<TemaId>("claro");
+  useEffect(() => {
+    setTema(temaAtual());
+    const on = (e: Event) => setTema((e as CustomEvent).detail);
+    window.addEventListener(TEMA_EVENTO, on);
+    return () => window.removeEventListener(TEMA_EVENTO, on);
+  }, []);
+  const escuro = tema === "escuro";
+  return (
+    <button role="menuitemcheckbox" aria-checked={escuro} onClick={() => aplicarTema(escuro ? "claro" : "escuro")}
+      className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors">
+      <Moon className="w-4 h-4 shrink-0 text-muted-foreground" />
+      <span className="flex-1 text-left">Tema escuro</span>
+      <span className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${escuro ? "bg-primary" : "bg-muted-foreground/30"}`}>
+        <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${escuro ? "translate-x-4" : ""}`} />
+      </span>
+    </button>
+  );
+}
+
+function Avatar({ name }: { name?: string }) {
+  return (
+    <span className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-sm font-bold shrink-0">
+      {name?.[0]?.toUpperCase() ?? ""}
+    </span>
+  );
+}
+
+/** Logo + botão de recolher o menu (fica no topo, acima do menu lateral). */
+export function SidebarBrand({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  return (
+    <div className={`flex items-center h-full shrink-0 border-r border-sidebar-border transition-all duration-300 ${collapsed ? "w-20 justify-center" : "w-64 justify-between pl-6 pr-4"}`}>
+      {!collapsed && <BrandLogo />}
+      <button onClick={onToggle} aria-label={collapsed ? "Abrir menu" : "Recolher menu"} title={collapsed ? "Abrir menu" : "Recolher menu"}
+        className="p-2 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">
+        {collapsed ? <PanelLeftOpen className="w-[18px] h-[18px]" /> : <PanelLeftClose className="w-[18px] h-[18px]" />}
+      </button>
+    </div>
+  );
+}
+
+function DesktopSidebar({ tasks, collapsed }: { tasks: number; collapsed: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-
-  const handleLogout = () => {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("refresh_token");
-    router.push("/login");
-  };
-
   const isActive = (href?: string) => isPathActive(pathname, href);
 
   return (
-    <aside className={`relative hidden lg:flex flex-col h-screen bg-sidebar text-sidebar-foreground border-r border-sidebar-border transition-all duration-300 shrink-0 ${collapsed ? "w-16" : "w-60"}`}>
-      {/* Logo */}
-      <div className="flex items-center gap-2.5 px-4 py-5 border-b border-sidebar-border">
-        {collapsed ? (
-          <img src="/favicon.svg" alt="Dua CRM" className="w-8 h-8 rounded-xl shrink-0 shadow-glow" />
-        ) : (
-          <img src="/brand/logo-dua-crm-branco.png" alt="dua.crm" className="h-7 w-auto" />
-        )}
-      </div>
-
-      {/* Nova Venda button */}
-      <div className="px-3 pt-4 pb-2">
-        <button className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-gradient-primary text-white text-sm font-semibold shadow-elegant hover:opacity-90 transition-opacity ${collapsed ? "px-2" : "px-4"}`}>
-          <Plus className="w-4 h-4 shrink-0" />
-          {!collapsed && <span>Nova Venda</span>}
-        </button>
-      </div>
-
-      {/* Nav */}
-      <nav className="flex-1 py-2 px-2 space-y-0.5 overflow-y-auto scrollbar-none">
-        {navItems.map((item) => {
-          if (item.group) return <FlyoutGroup key={item.label} item={item} collapsed={collapsed} />;
+    <aside className={`hidden lg:flex flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border transition-all duration-300 shrink-0 ${collapsed ? "w-20" : "w-64"}`}>
+      <nav className={`flex-1 pt-1 pb-4 space-y-1 overflow-y-auto scrollbar-none ${collapsed ? "px-3" : "px-4"}`}>
+        {navItems.map((item, i) => {
+          const section = sectionStart(navItems, i);
+          const head = section && <SectionLabel label={section} collapsed={collapsed} />;
+          if (item.group) return <div key={item.label}>{head}<FlyoutGroup item={item} collapsed={collapsed} /></div>;
           const active = isActive(item.href);
           return (
-            <button key={item.href} onClick={() => item.href && router.push(item.href)} title={collapsed ? item.label : undefined}
-              className={itemCls(active)}>
-              <item.icon className="w-4 h-4 shrink-0" />
-              {!collapsed && <span className="flex-1 text-left">{item.label}</span>}
-              {!collapsed && badgeOf(item, tasks) > 0 && (
-                <span className="bg-primary text-primary-foreground text-[10px] font-bold rounded-full px-1.5 py-0.5 min-w-[18px] text-center">
-                  {badgeOf(item, tasks)}
-                </span>
-              )}
-            </button>
+            <div key={item.href}>
+              {head}
+              <button onClick={() => item.href && router.push(item.href)} title={collapsed ? item.label : undefined}
+                aria-current={active ? "page" : undefined}
+                className={`${itemCls(active, collapsed)} relative`}>
+                <item.icon className="w-5 h-5 shrink-0" />
+                {!collapsed && <span className="flex-1 text-left">{item.label}</span>}
+                {badgeOf(item, tasks) > 0 && (collapsed
+                  ? <span className="absolute top-1 right-1.5"><Badge n={badgeOf(item, tasks)} small /></span>
+                  : <Badge n={badgeOf(item, tasks)} />)}
+              </button>
+            </div>
           );
         })}
       </nav>
-
-      {/* Footer user with dropdown */}
-      <UserFooter collapsed={collapsed} onLogout={handleLogout} />
-
-      {/* Collapse toggle */}
-      <button onClick={() => setCollapsed(!collapsed)}
-        className="absolute -right-3 top-16 w-6 h-6 bg-sidebar-accent border border-sidebar-border rounded-full flex items-center justify-center hover:bg-muted transition-colors z-10">
-        {collapsed ? <ChevronRight className="w-3 h-3 text-muted-foreground" /> : <ChevronLeft className="w-3 h-3 text-muted-foreground" />}
-      </button>
     </aside>
   );
 }
 
 function MobileNav({ tasks }: { tasks: number }) {
   const [open, setOpen] = useState(false);
+  const me = useUsuario();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -325,62 +387,62 @@ function MobileNav({ tasks }: { tasks: number }) {
     return () => { document.body.style.overflow = ""; };
   }, [open]);
 
-  const handleLogout = () => {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("refresh_token");
-    router.push("/login");
-  };
-
   const isActive = (href?: string) => isPathActive(pathname, href);
 
   return (
     <>
       <header className="lg:hidden fixed top-0 left-0 right-0 z-40 flex items-center justify-between px-4 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-sidebar border-b border-sidebar-border">
         <div className="flex items-center gap-2">
-          <img src="/brand/logo-dua-crm-branco.png" alt="dua.crm" className="h-6 w-auto" />
+          <BrandLogo />
         </div>
         <div className="flex items-center gap-1">
           <NotificationsBell />
-          <button onClick={() => setOpen(true)} className="p-2 rounded-xl hover:bg-sidebar-accent transition-colors">
+          <button onClick={() => setOpen(true)} aria-label="Abrir menu" className="p-2 rounded-xl hover:bg-sidebar-accent transition-colors">
             <Menu className="w-5 h-5 text-foreground" />
           </button>
         </div>
       </header>
 
-      {open && <div className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" onClick={() => setOpen(false)} />}
+      {open && <div className="lg:hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]" onClick={() => setOpen(false)} />}
 
       <aside className={`lg:hidden fixed top-0 right-0 bottom-0 z-50 w-72 bg-sidebar text-sidebar-foreground flex flex-col shadow-2xl transition-transform duration-300 ease-in-out ${open ? "translate-x-0" : "translate-x-full"}`}>
         <div className="flex items-center justify-between px-5 py-4 pt-[calc(1rem+env(safe-area-inset-top))] border-b border-sidebar-border">
-          <div className="flex items-center gap-2.5">
-            <img src="/brand/logo-dua-crm-branco.png" alt="dua.crm" className="h-7 w-auto" />
+          <div className="flex items-center gap-3 min-w-0">
+            <Avatar name={me?.name} />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground truncate">{me?.name}</p>
+              <p className="text-xs text-muted-foreground truncate">{subtitulo(me)}</p>
+            </div>
           </div>
-          <button onClick={() => setOpen(false)} className="p-2 rounded-xl hover:bg-sidebar-accent transition-colors">
+          <button onClick={() => setOpen(false)} aria-label="Fechar menu" className="p-2 rounded-xl hover:bg-sidebar-accent transition-colors">
             <X className="w-4 h-4 text-muted-foreground" />
           </button>
         </div>
 
-        <nav className="flex-1 py-4 px-3 space-y-0.5 overflow-y-auto scrollbar-none">
-          {navItems.map((item) => {
-            if (item.group) return <MobileGroup key={item.label} item={item} />;
+        <nav className="flex-1 pb-4 px-3 space-y-0.5 overflow-y-auto scrollbar-none">
+          {navItems.map((item, i) => {
+            const section = sectionStart(navItems, i);
+            const head = section && <SectionLabel label={section} />;
+            if (item.group) return <div key={item.label}>{head}<MobileGroup item={item} /></div>;
             const active = isActive(item.href);
             return (
-              <button key={item.href} onClick={() => item.href && router.push(item.href)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all text-left ${active ? "bg-sidebar-accent text-foreground font-semibold" : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground"}`}>
-                <item.icon className="w-5 h-5 shrink-0" />
-                <span className="flex-1">{item.label}</span>
-                {badgeOf(item, tasks) > 0 && (
-                  <span className="bg-primary text-primary-foreground text-xs font-bold rounded-full px-1.5 py-0.5 min-w-[20px] text-center">
-                    {badgeOf(item, tasks)}
-                  </span>
-                )}
-              </button>
+              <div key={item.href}>
+                {head}
+                <button onClick={() => item.href && router.push(item.href)} aria-current={active ? "page" : undefined}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-colors text-left ${active ? "bg-primary text-primary-foreground font-semibold" : "font-medium text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground"}`}>
+                  <item.icon className="w-5 h-5 shrink-0" />
+                  <span className="flex-1">{item.label}</span>
+                  {badgeOf(item, tasks) > 0 && <Badge n={badgeOf(item, tasks)} />}
+                </button>
+              </div>
             );
           })}
         </nav>
 
-        <div className="px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 border-t border-sidebar-border">
-          <button onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground transition-all">
+        <div className="px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 border-t border-sidebar-border space-y-0.5">
+          <div className="rounded-xl overflow-hidden"><TemaEscuroItem /></div>
+          <button onClick={() => logout(router)}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors">
             <LogOut className="w-5 h-5 shrink-0" />
             <span>Sair</span>
           </button>
@@ -391,20 +453,20 @@ function MobileNav({ tasks }: { tasks: number }) {
         {navItems.slice(0, 4).map((item) => {
           const active = isActive(item.href);
           return (
-            <button key={item.href} onClick={() => item.href && router.push(item.href)}
-              className={`flex-1 flex flex-col items-center gap-1 py-2.5 relative transition-colors ${active ? "text-primary" : "text-muted-foreground hover:text-foreground"}`}>
-              <item.icon className="w-5 h-5" />
-              <span className="text-[10px] font-medium">{item.label}</span>
+            <button key={item.href} onClick={() => item.href && router.push(item.href)} aria-current={active ? "page" : undefined}
+              className={`flex-1 flex flex-col items-center gap-1 pt-2 pb-2.5 relative transition-colors ${active ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+              <span className={`px-4 py-1 rounded-full transition-colors ${active ? "bg-primary text-primary-foreground" : ""}`}>
+                <item.icon className="w-5 h-5" />
+              </span>
+              <span className={`text-[10px] ${active ? "font-semibold" : "font-medium"}`}>{item.label}</span>
               {badgeOf(item, tasks) > 0 && (
-                <span className="absolute top-1.5 right-[calc(50%-18px)] bg-primary text-primary-foreground text-[9px] font-bold rounded-full w-4 h-4 flex items-center justify-center">
-                  {badgeOf(item, tasks)}
-                </span>
+                <span className="absolute top-1 right-[calc(50%-22px)]"><Badge n={badgeOf(item, tasks)} small /></span>
               )}
             </button>
           );
         })}
-        <button onClick={() => setOpen(true)} className="flex-1 flex flex-col items-center gap-1 py-2.5 text-muted-foreground hover:text-foreground transition-colors">
-          <Menu className="w-5 h-5" />
+        <button onClick={() => setOpen(true)} className="flex-1 flex flex-col items-center gap-1 pt-2 pb-2.5 text-muted-foreground hover:text-foreground transition-colors">
+          <span className="px-4 py-1"><Menu className="w-5 h-5" /></span>
           <span className="text-[10px] font-medium">Mais</span>
         </button>
       </nav>
@@ -412,11 +474,11 @@ function MobileNav({ tasks }: { tasks: number }) {
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
   const tasks = useTaskCount();
   return (
     <>
-      <DesktopSidebar tasks={tasks} />
+      <DesktopSidebar tasks={tasks} collapsed={collapsed} />
       <MobileNav tasks={tasks} />
     </>
   );

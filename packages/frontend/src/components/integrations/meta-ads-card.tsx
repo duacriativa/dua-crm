@@ -72,13 +72,13 @@ export function MetaAdsCard({ onChange }: { onChange?: () => void } = {}) {
           </div>
         </div>
         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-          st?.connected && st.accountId ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" : "bg-amber-500/15 text-amber-400 border-amber-500/30"}`}>
+          st?.connected && st.accountId ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" : "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30"}`}>
           {st === null ? "Verificando..." : st.connected ? (st.accountId ? "Conectado" : "Falta a conta") : "Desconectado"}
         </span>
       </div>
-      {st && !st.configured && <p className="text-xs text-amber-400 mb-3">Faltam META_ADS_APP_ID e META_ADS_APP_SECRET no servidor.</p>}
+      {st && !st.configured && <p className="text-xs text-amber-700 dark:text-amber-400 mb-3">Faltam META_ADS_APP_ID e META_ADS_APP_SECRET no servidor.</p>}
       {st?.connected && st.userName && !choosing && <p className="text-xs text-muted-foreground mb-3">Conectado por {st.userName}</p>}
-      {error && <p className="text-xs text-red-400 mb-3">{error}</p>}
+      {error && <p className="text-xs text-red-600 dark:text-red-400 mb-3">{error}</p>}
 
       {choosing && (
         <div className="space-y-1.5 mb-3 max-h-48 overflow-y-auto">

@@ -56,9 +56,9 @@ function useCopy() {
 function Badge({ tone, children }: { tone: "green" | "slate" | "amber" | "blue"; children: React.ReactNode }) {
   const cls = {
     green: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
-    slate: "bg-slate-500/15 text-slate-400 border-slate-500/30",
+    slate: "bg-slate-500/15 text-muted-foreground border-slate-500/30",
     amber: "bg-amber-500/15 text-amber-500 border-amber-500/30",
-    blue: "bg-blue-500/15 text-blue-400 border-blue-500/30",
+    blue: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
   }[tone];
   return <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${cls}`}>{children}</span>;
 }

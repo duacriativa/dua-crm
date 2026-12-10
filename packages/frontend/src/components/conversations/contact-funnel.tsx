@@ -77,10 +77,10 @@ export function ContactFunnel({ contactId, onChanged }: { contactId: string; onC
     <div className="p-4 border-b border-gray-100 space-y-2.5">
       <div className="flex items-center justify-between">
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Funil</p>
-        <Link href="/dashboard/funil" className="text-[11px] text-gray-400 hover:text-brand-600 flex items-center gap-1"><KanbanSquare className="w-3 h-3" /> abrir</Link>
+        <Link href="/dashboard/funil" className="text-[11px] text-muted-foreground hover:text-brand-600 flex items-center gap-1"><KanbanSquare className="w-3 h-3" /> abrir</Link>
       </div>
       {cards === null ? (
-        <Loader2 className="w-4 h-4 animate-spin text-gray-300" />
+        <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
       ) : cards.length === 0 ? (
         <select value="" disabled={busy === "new"} onChange={(e) => add(e.target.value)} className={select}>
           <option value="">+ Adicionar ao funil…</option>
@@ -96,7 +96,7 @@ export function ContactFunnel({ contactId, onChanged }: { contactId: string; onC
           const current = stageOf(card.stageId);
           return (
             <div key={card.id} className="space-y-1">
-              <p className="text-[11px] text-gray-400 flex items-center gap-1.5">
+              <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ background: current?.color }} />
                 {p?.name}{card.value ? ` · R$ ${card.value.toLocaleString("pt-BR")}` : ""}
                 {busy === card.id && <Loader2 className="w-3 h-3 animate-spin" />}
@@ -109,7 +109,7 @@ export function ContactFunnel({ contactId, onChanged }: { contactId: string; onC
         })
       )}
       {cards && cards.length > 0 && (
-        <p className="text-[10px] text-gray-400 leading-snug">Etapa com bot (ex.: Plano 90 dias) dispara a mensagem assim que o card entra.</p>
+        <p className="text-[10px] text-muted-foreground leading-snug">Etapa com bot (ex.: Plano 90 dias) dispara a mensagem assim que o card entra.</p>
       )}
       {error && <p className="text-[11px] text-red-500">{error}</p>}
     </div>

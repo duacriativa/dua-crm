@@ -104,12 +104,12 @@ const StepNode = memo(function StepNode({ data, selected }: NodeProps<StepNodeDa
           <div key={o.handle} className="relative flex items-center justify-end gap-1.5 pl-3 pr-4 py-1 text-[11px]">
             {o.kind === "button" && <span className="px-1.5 py-0.5 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 truncate">{o.label}</span>}
             {o.kind !== "button" && <span className="text-gray-500">{o.label}</span>}
-            {!o.target && <span className="text-[10px] text-red-400">→ encerra</span>}
+            {!o.target && <span className="text-[10px] text-red-600 dark:text-red-400">→ encerra</span>}
             <Handle type="source" id={o.handle} position={Position.Right} style={{ right: -6, width: 10, height: 10, background: KIND_COLOR[o.kind] }} />
           </div>
         ))}
       </div>
-      <div className="flex items-center gap-2 px-3 py-1.5 border-t border-gray-100 text-[10px] text-gray-400"
+      <div className="flex items-center gap-2 px-3 py-1.5 border-t border-gray-100 text-[10px] text-muted-foreground"
         title={stat ? Object.entries(stat.by).map(([s, n]) => `${RUN_STATUS[s]?.label ?? s}: ${n}`).join("\n") : "Nenhuma sessão parou aqui"}>
         <span className={visited ? "text-gray-700 font-semibold" : ""} title="Sessões que passaram por este passo">
           Passaram {visited}{tracked ? ` · ${Math.round((visited / tracked) * 100)}%` : ""}
@@ -128,7 +128,7 @@ const StartNode = memo(function StartNode({ data }: NodeProps<{ label: string; t
     <div className="bg-white rounded-xl border-2 border-purple-300 shadow-sm px-3 py-2 text-gray-900" style={{ width: 220 }}>
       <div className="flex items-center gap-2 text-xs font-semibold text-purple-700"><Flame className="w-3.5 h-3.5" /> Início</div>
       <p className="text-xs text-gray-600 mt-1">{data.label}</p>
-      <p className="text-[10px] text-gray-400 mt-1">{data.total} sessões (sem testes)</p>
+      <p className="text-[10px] text-muted-foreground mt-1">{data.total} sessões (sem testes)</p>
       <Handle type="source" id="start" position={Position.Right} style={{ width: 10, height: 10, background: "#a855f7" }} />
     </div>
   );
@@ -472,7 +472,7 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
             <div className="p-4 space-y-4">
               <div className="flex items-center gap-2">
                 <span className={`flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-lg ${STEP_META[sel.type].color}`}>{STEP_META[sel.type].icon()}{STEP_META[sel.type].label}</span>
-                <button onClick={() => setSelected(null)} className="ml-auto p-1.5 rounded-lg hover:bg-gray-100" title="Fechar"><X className="w-4 h-4 text-gray-400" /></button>
+                <button onClick={() => setSelected(null)} className="ml-auto p-1.5 rounded-lg hover:bg-gray-100" title="Fechar"><X className="w-4 h-4 text-muted-foreground" /></button>
               </div>
               <input value={sel.name ?? ""} onChange={(e) => setStep(sel.id!, { name: e.target.value })} placeholder="Nome do passo (opcional)" className={inp} />
               <StepFields
@@ -489,7 +489,7 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
               {outputsOf(sel).length > 0 && (
                 <div className="space-y-2">
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Saídas</p>
-                  <p className="text-[11px] text-gray-400">Também dá para arrastar as setas no canvas. Sem seta, o bot encerra.</p>
+                  <p className="text-[11px] text-muted-foreground">Também dá para arrastar as setas no canvas. Sem seta, o bot encerra.</p>
                   {outputsOf(sel).map((o) => (
                     <label key={o.handle} className="flex items-center gap-2 text-xs text-gray-600">
                       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: KIND_COLOR[o.kind] }} />
@@ -517,14 +517,14 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
           ) : (
             <div className="p-4 space-y-5">
               <div>
-                <p className="text-xs text-gray-400">Gatilho: {bot.triggerLabel}</p>
+                <p className="text-xs text-muted-foreground">Gatilho: {bot.triggerLabel}</p>
                 {isStageBot && (
                   <>
                     <select value={stageId} onChange={(e) => { setStageId(e.target.value); setDirty(true); }} className={`${inp} mt-2`}>
                       <option value="">Escolha a etapa…</option>
                       {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </select>
-                    <p className="text-[11px] text-gray-400 mt-1">Dispara quando alguém do time arrasta um card para esta etapa (uma vez a cada 24h por contato).</p>
+                    <p className="text-[11px] text-muted-foreground mt-1">Dispara quando alguém do time arrasta um card para esta etapa (uma vez a cada 24h por contato).</p>
                   </>
                 )}
                 <input value={description} onChange={(e) => { setDescription(e.target.value); setDirty(true); }} placeholder="Descrição (opcional)" className={`${inp} mt-2`} />
@@ -536,7 +536,7 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
                   <option value="">Escolha o primeiro passo…</option>
                   {graph.nodes.map((n) => <option key={n.id} value={n.id}>{listLabel(n)}</option>)}
                 </select>
-                <p className="text-[11px] text-gray-400">
+                <p className="text-[11px] text-muted-foreground">
                   Clique num cartão para editar. Arraste de uma bolinha à direita até outro cartão para ligar; selecione uma seta e aperte Delete para tirar.
                   Se alguém do time escrever na conversa, o bot para.
                 </p>
@@ -585,7 +585,7 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
               <div>
                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Últimas sessões</p>
                 {runs.length === 0 ? (
-                  <p className="text-xs text-gray-400">Nenhuma ainda.</p>
+                  <p className="text-xs text-muted-foreground">Nenhuma ainda.</p>
                 ) : (
                   <ul className="divide-y divide-gray-50 text-xs">
                     {runs.map((r) => {
@@ -597,7 +597,7 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
                           title={r.lastError ?? (at ? `Passo: ${stepTitle(at)}` : "")}>
                           <span className="font-medium text-gray-800 truncate">{r.contact?.name ?? "Contato removido"}</span>
                           {r.isTest && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">teste</span>}
-                          <span className="ml-auto text-gray-400 shrink-0">{new Date(r.startedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
+                          <span className="ml-auto text-muted-foreground shrink-0">{new Date(r.startedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
                           <span className={`px-2 py-0.5 rounded-full shrink-0 ${st.cls}`}>{st.label}</span>
                         </li>
                       );

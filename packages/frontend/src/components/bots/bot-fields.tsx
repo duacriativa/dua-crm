@@ -68,7 +68,7 @@ export const RUN_STATUS: Record<string, { label: string; cls: string }> = {
 export const VARS_HINT = "Use {{primeiro_nome}}, {{nome}}, {{canal_venda}} (ex.: \"pelo Instagram e WhatsApp\"), {{faturamento}}, {{origem}} ou {{respostas}}. Linha com variável vazia some da mensagem.";
 export const MEETING_VARS_HINT = "Reunião: {{reuniao_data}} (ex.: \"quinta-feira, 30/10\"), {{reuniao_hora}}, {{meet}} (link do Google Meet), {{link_remarcar}} e {{link_agendamento}}.";
 
-export const inp = "w-full px-3 py-2 text-sm text-gray-900 bg-white placeholder:text-gray-400 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-200";
+export const inp = "w-full px-3 py-2 text-sm text-gray-900 bg-white placeholder:text-muted-foreground border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-200";
 
 /** Nome curto do passo para listas e títulos. */
 export function stepTitle(s: BotStep) {
@@ -198,18 +198,18 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
                 onChange={(e) => set({ buttons: (step.buttons ?? []).map((x, m) => (m === k ? { ...x, title: e.target.value } : x)) })}
                 className={inp}
               />
-              <button onClick={() => onRemoveButton(k)} className="p-1 rounded hover:bg-red-50 text-red-400 shrink-0"><X className="w-3.5 h-3.5" /></button>
+              <button onClick={() => onRemoveButton(k)} className="p-1 rounded hover:bg-red-50 text-red-600 dark:text-red-400 shrink-0"><X className="w-3.5 h-3.5" /></button>
             </div>
           ))}
           <button onClick={onAddButton} className="text-xs text-brand-600 font-medium">+ botão do template</button>
-          <p className="text-[11px] text-gray-400">Se o template anterior tem botões de resposta rápida, adicione aqui com o mesmo texto para cada um ter o seu caminho.</p>
+          <p className="text-[11px] text-muted-foreground">Se o template anterior tem botões de resposta rápida, adicione aqui com o mesmo texto para cada um ter o seu caminho.</p>
         </>
       )}
 
       {step.type === "send_text" && (
         <>
           <textarea rows={8} value={step.text} onChange={(e) => set({ text: e.target.value })} className={inp} />
-          <p className="text-[11px] text-gray-400">{VARS_HINT}{meeting && ` ${MEETING_VARS_HINT}`} Texto livre só chega se o contato falou com a gente nas últimas 24h.</p>
+          <p className="text-[11px] text-muted-foreground">{VARS_HINT}{meeting && ` ${MEETING_VARS_HINT}`} Texto livre só chega se o contato falou com a gente nas últimas 24h.</p>
         </>
       )}
 
@@ -223,8 +223,8 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
                 onChange={(e) => set({ buttons: step.buttons.map((x, m) => (m === k ? { ...x, title: e.target.value } : x)) })}
                 className={inp}
               />
-              <span className="text-[11px] text-gray-400 w-8 shrink-0 text-right">{b.title.length}/20</span>
-              <button onClick={() => onRemoveButton(k)} className="p-1 rounded hover:bg-red-50 text-red-400 shrink-0"><X className="w-3.5 h-3.5" /></button>
+              <span className="text-[11px] text-muted-foreground w-8 shrink-0 text-right">{b.title.length}/20</span>
+              <button onClick={() => onRemoveButton(k)} className="p-1 rounded hover:bg-red-50 text-red-600 dark:text-red-400 shrink-0"><X className="w-3.5 h-3.5" /></button>
             </div>
           ))}
           {step.buttons.length < 3 && <button onClick={onAddButton} className="text-xs text-brand-600 font-medium">+ botão</button>}
@@ -233,7 +233,7 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
             <DurationInput seconds={step.timeoutSeconds ?? 7 * 86400} onChange={(timeoutSeconds) => set({ timeoutSeconds })} />
           </div>
           <AlignInput value={step.alignTo} weekends={step.alignWeekends} onChange={(patch) => set(patch)} />
-          <p className="text-[11px] text-gray-400">{VARS_HINT}{meeting && ` ${MEETING_VARS_HINT}`} Só chega dentro das 24h depois da última mensagem do contato.</p>
+          <p className="text-[11px] text-muted-foreground">{VARS_HINT}{meeting && ` ${MEETING_VARS_HINT}`} Só chega dentro das 24h depois da última mensagem do contato.</p>
         </>
       )}
 
@@ -260,7 +260,7 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
               />
             </div>
           ))}
-          {meeting && <p className="text-[11px] text-gray-400">{MEETING_VARS_HINT}</p>}
+          {meeting && <p className="text-[11px] text-muted-foreground">{MEETING_VARS_HINT}</p>}
         </>
       )}
 
@@ -283,7 +283,7 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
         <>
           <input value={step.to ?? ""} onChange={(e) => set({ to: e.target.value })} placeholder="Para (ex.: Daniel)" className={inp} />
           <textarea rows={5} value={step.text} onChange={(e) => set({ text: e.target.value })} className={inp} />
-          <p className="text-[11px] text-gray-400">Vira uma nota interna na conversa e uma notificação nos aparelhos com o CRM instalado. {"{{respostas}}"} lista o que o contato escreveu.</p>
+          <p className="text-[11px] text-muted-foreground">Vira uma nota interna na conversa e uma notificação nos aparelhos com o CRM instalado. {"{{respostas}}"} lista o que o contato escreveu.</p>
         </>
       )}
 
@@ -306,7 +306,7 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
             {(Object.keys(ORIGIN_LABEL) as LeadOrigin[]).map((o) => <option key={o} value={o}>{ORIGIN_LABEL[o]}</option>)}
           </select>
           <input value={step.source ?? ""} onChange={(e) => set({ source: e.target.value })} placeholder="Fonte (opcional, ex.: instagram, google)" className={inp} />
-          <p className="text-[11px] text-gray-400">Grava a origem no contato (relatórios). A fonte só entra se o contato ainda não tiver UTM.</p>
+          <p className="text-[11px] text-muted-foreground">Grava a origem no contato (relatórios). A fonte só entra se o contato ainda não tiver UTM.</p>
         </>
       )}
 
@@ -322,7 +322,7 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
             </select>
             <span>do início da reunião</span>
           </div>
-          <p className="text-[11px] text-gray-400">
+          <p className="text-[11px] text-muted-foreground">
             Se a reunião for remarcada, a espera passa a valer para o novo horário; se for cancelada, o bot para.
             Quando o horário já passou ao chegar aqui (reunião marcada em cima da hora), segue por "Horário já passou" e pula o lembrete.
           </p>
@@ -336,7 +336,7 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
             <DurationInput seconds={step.timeoutSeconds ?? 24 * 3600} onChange={(timeoutSeconds) => set({ timeoutSeconds })} />
             <span>depois do fim</span>
           </div>
-          <p className="text-[11px] text-gray-400">
+          <p className="text-[11px] text-muted-foreground">
             Segue quando alguém marca a reunião como "Realizada" ou "Não compareceu" em Agenda → Reuniões (se já estiver marcada, segue na hora).
           </p>
         </>
@@ -348,7 +348,7 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
             <span>Esperar a reunião ser marcada por até</span>
             <DurationInput seconds={step.timeoutSeconds ?? 2 * 86400} onChange={(timeoutSeconds) => set({ timeoutSeconds })} />
           </div>
-          <p className="text-[11px] text-gray-400">
+          <p className="text-[11px] text-muted-foreground">
             Use logo depois da mensagem com o link de agendamento. Segue por &quot;Agendou&quot; assim que a pessoa marca;
             por &quot;Escreveu&quot; se ela mandar mensagem (ligue a seta para avisar o time; sem seta, continua esperando);
             e por &quot;Não agendou&quot; quando o prazo e os lembretes acabam. Lembretes não saem entre 21h e 9h.
@@ -369,7 +369,7 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
             <span>Esperar o pagamento por até</span>
             <DurationInput seconds={step.timeoutSeconds ?? 2 * 86400} onChange={(timeoutSeconds) => set({ timeoutSeconds })} />
           </div>
-          <p className="text-[11px] text-gray-400">
+          <p className="text-[11px] text-muted-foreground">
             Use logo depois da mensagem com o link do plano. Segue por &quot;Pagou&quot; assim que o Pix confirma;
             por &quot;Escreveu&quot; se a pessoa mandar mensagem (sem seta, continua esperando);
             e por &quot;Não pagou&quot; quando o prazo e os lembretes acabam. Aqui os lembretes saem a qualquer hora.
@@ -419,7 +419,7 @@ export function ReminderFields({ reminders, giveUpSeconds, onChange, templates, 
             <span className="font-semibold text-gray-700">{k + 1}º</span>
             <DurationInput seconds={r.afterSeconds} onChange={(afterSeconds) => set(k, { afterSeconds })} />
             <span>sem resposta</span>
-            <button onClick={() => onChange({ reminders: reminders.filter((_, m) => m !== k) })} className="ml-auto p-1 rounded hover:bg-red-50 text-red-400" title="Tirar lembrete">
+            <button onClick={() => onChange({ reminders: reminders.filter((_, m) => m !== k) })} className="ml-auto p-1 rounded hover:bg-red-50 text-red-600 dark:text-red-400" title="Tirar lembrete">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -446,7 +446,7 @@ export function ReminderFields({ reminders, giveUpSeconds, onChange, templates, 
                 placeholder="Ex.: Oi, {{primeiro_nome}}! Conseguiu ver minha mensagem? É só tocar numa das opções 👇"
                 className={inp}
               />
-              <p className="text-[11px] text-gray-400">Vai junto com os botões da pergunta. Em pergunta aberta (sem botões) sai o texto de cima, então não fale em &quot;tocar&quot; nele.</p>
+              <p className="text-[11px] text-muted-foreground">Vai junto com os botões da pergunta. Em pergunta aberta (sem botões) sai o texto de cima, então não fale em &quot;tocar&quot; nele.</p>
             </div>
           )}
         </div>

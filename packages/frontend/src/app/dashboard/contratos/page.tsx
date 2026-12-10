@@ -59,7 +59,7 @@ function ClientCard({ c, onCancel }: { c: Contract; onCancel: (c: Contract) => v
         onClick={() => setOpen((v) => !v)}
       >
         <div className="flex items-center gap-3">
-          <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${isCancelled ? "bg-red-50 text-red-400" : "bg-violet-100 text-violet-700"}`}>
+          <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${isCancelled ? "bg-red-50 text-red-600 dark:text-red-400" : "bg-violet-100 text-violet-700"}`}>
             {c.clientName.charAt(0).toUpperCase()}
           </div>
           <div className="text-left">

@@ -96,9 +96,9 @@ const TYPE_ICONS: Record<BriefingType, any> = {
   branding: Layers, video: Video, personalizado: Pencil,
 };
 const STATUS_CONFIG: Record<BriefingStatus, { label: string; color: string }> = {
-  pending:  { label: "Pendente",   color: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
-  answered: { label: "Respondido", color: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" },
-  draft:    { label: "Rascunho",   color: "bg-slate-500/15 text-slate-400 border-slate-500/30" },
+  pending:  { label: "Pendente",   color: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30" },
+  answered: { label: "Respondido", color: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" },
+  draft:    { label: "Rascunho",   color: "bg-slate-500/15 text-muted-foreground border-slate-500/30" },
 };
 const Q_TYPE_LABELS: Record<QuestionType, string> = {
   short: "Texto curto", long: "Texto longo",
@@ -162,7 +162,7 @@ function CustomBuilder({
           {/* Nome do briefing */}
           <div>
             <label className="text-sm font-medium text-foreground block mb-1.5">
-              Nome do Briefing <span className="text-red-400">*</span>
+              Nome do Briefing <span className="text-red-600 dark:text-red-400">*</span>
             </label>
             <input value={name} onChange={e => setName(e.target.value)} autoFocus
               placeholder="Ex: Onboarding Cliente Moda, Briefing Social Media Premium..."
@@ -197,14 +197,14 @@ function CustomBuilder({
                         {Q_TYPE_LABELS[q.type]}
                       </span>
                       {q.required && (
-                        <span className="text-[10px] text-red-400 bg-red-500/10 px-2 py-0.5 rounded-full">
+                        <span className="text-[10px] text-red-600 dark:text-red-400 bg-red-500/10 px-2 py-0.5 rounded-full">
                           Obrigatória
                         </span>
                       )}
                     </div>
                   </div>
                   <button onClick={() => removeQ(q.id)}
-                    className="p-1.5 rounded-lg hover:bg-red-500/10 text-muted-foreground hover:text-red-400 transition-colors shrink-0">
+                    className="p-1.5 rounded-lg hover:bg-red-500/10 text-muted-foreground hover:text-red-600 dark:hover:text-red-400 transition-colors shrink-0">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -298,7 +298,7 @@ function FillBriefingModal({
         <div className="flex-1 overflow-y-auto scrollbar-none px-6 py-4 space-y-4">
           <div>
             <label className="text-sm font-medium text-foreground block mb-1.5">
-              Cliente <span className="text-red-400">*</span>
+              Cliente <span className="text-red-600 dark:text-red-400">*</span>
             </label>
             <input value={client} onChange={e => setClient(e.target.value)} autoFocus
               placeholder="Nome do cliente" className={inp} />
@@ -306,7 +306,7 @@ function FillBriefingModal({
           {template.questions.map((q, i) => (
             <div key={q.id}>
               <label className="text-sm font-medium text-foreground block mb-1.5">
-                {i + 1}. {q.text}{q.required && <span className="text-red-400 ml-1">*</span>}
+                {i + 1}. {q.text}{q.required && <span className="text-red-600 dark:text-red-400 ml-1">*</span>}
               </label>
               {q.type === "long" ? (
                 <textarea rows={3} value={answers[q.id] ?? ""}
@@ -437,10 +437,10 @@ export default function BriefingsPage() {
         {/* Stats */}
         <div className="grid grid-cols-2 gap-3 mb-4">
           {[
-            { label: "Total", value: stats.total, icon: FileText, color: "text-violet-400" },
-            { label: "Pendentes", value: stats.pending, icon: Clock, color: "text-amber-400" },
-            { label: "Respondidos", value: stats.answered, icon: CheckCircle, color: "text-emerald-400" },
-            { label: "Tipos", value: stats.types, icon: Layers, color: "text-blue-400" },
+            { label: "Total", value: stats.total, icon: FileText, color: "text-violet-600 dark:text-violet-400" },
+            { label: "Pendentes", value: stats.pending, icon: Clock, color: "text-amber-700 dark:text-amber-400" },
+            { label: "Respondidos", value: stats.answered, icon: CheckCircle, color: "text-emerald-600 dark:text-emerald-400" },
+            { label: "Tipos", value: stats.types, icon: Layers, color: "text-blue-600 dark:text-blue-400" },
           ].map(({ label, value, icon: Icon, color }) => (
             <div key={label} className="surface-card p-4 flex items-center gap-3">
               <Icon className={`w-5 h-5 ${color} shrink-0`} />
@@ -515,7 +515,7 @@ export default function BriefingsPage() {
                   </span>
                   <button onClick={() => copyLink(b.id)}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-muted-foreground border border-border rounded-xl hover:bg-muted/50 transition-colors shrink-0">
-                    {copiedId === b.id ? <><Check className="w-3.5 h-3.5 text-emerald-400" />Copiado!</> : <><Link2 className="w-3.5 h-3.5" />Link</>}
+                    {copiedId === b.id ? <><Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />Copiado!</> : <><Link2 className="w-3.5 h-3.5" />Link</>}
                   </button>
                   <button className="p-2 rounded-xl text-muted-foreground hover:bg-muted/50 transition-colors">
                     <Eye className="w-4 h-4" />
@@ -621,7 +621,7 @@ export default function BriefingsPage() {
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                     <button onClick={() => deleteTemplate(tmpl.id)}
-                      className="p-1.5 rounded-lg hover:bg-red-500/10 text-muted-foreground hover:text-red-400 transition-colors">
+                      className="p-1.5 rounded-lg hover:bg-red-500/10 text-muted-foreground hover:text-red-600 dark:hover:text-red-400 transition-colors">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>

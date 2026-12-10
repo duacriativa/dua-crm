@@ -82,7 +82,7 @@ function Node({ k, value, onChange, depth }: { k: string; value: any; onChange: 
               <summary className="cursor-pointer px-3 py-2 text-sm font-semibold flex items-center gap-2">
                 <span className="flex-1 truncate">{summary(item)}</span>
                 <button type="button" title="Remover" onClick={(e) => { e.preventDefault(); if (confirm("Remover este item?")) remove(i); }}
-                  className="p-1 text-muted-foreground hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                  className="p-1 text-muted-foreground hover:text-red-600 dark:hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
               </summary>
               <div className="px-3 pb-3">
                 <Node k={k} value={item} depth={depth + 1} onChange={(v) => onChange(value.map((x, j) => (j === i ? v : x)))} />
@@ -91,7 +91,7 @@ function Node({ k, value, onChange, depth }: { k: string; value: any; onChange: 
           ) : (
             <div key={i} className="flex gap-2 items-start">
               <div className="flex-1"><Node k={k} value={item} depth={depth + 1} onChange={(v) => onChange(value.map((x, j) => (j === i ? v : x)))} /></div>
-              <button type="button" title="Remover" onClick={() => remove(i)} className="p-2 text-muted-foreground hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
+              <button type="button" title="Remover" onClick={() => remove(i)} className="p-2 text-muted-foreground hover:text-red-600 dark:hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
             </div>
           ),
         )}

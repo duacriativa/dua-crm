@@ -32,15 +32,15 @@ const FILTERS = [
 type FilterKey = (typeof FILTERS)[number]["key"];
 
 const KIND: Record<string, { label: string; icon: any; color: string }> = {
-  MEETING_NEXT_STEP: { label: "Pós-reunião", icon: FileText, color: "text-violet-400 bg-violet-500/10" },
-  PROPOSAL_FOLLOWUP: { label: "Proposta", icon: ClipboardCheck, color: "text-amber-400 bg-amber-500/10" },
-  MEETING_STATUS: { label: "Reunião", icon: CalendarClock, color: "text-sky-400 bg-sky-500/10" },
-  COMPLETE_PROFILE: { label: "Cadastro", icon: UserCog, color: "text-orange-400 bg-orange-500/10" },
-  REPLY: { label: "Responder", icon: Reply, color: "text-emerald-400 bg-emerald-500/10" },
-  BOT_NOTE: { label: "Aviso do bot", icon: Bot, color: "text-teal-400 bg-teal-500/10" },
+  MEETING_NEXT_STEP: { label: "Pós-reunião", icon: FileText, color: "text-violet-600 dark:text-violet-400 bg-violet-500/10" },
+  PROPOSAL_FOLLOWUP: { label: "Proposta", icon: ClipboardCheck, color: "text-amber-700 dark:text-amber-400 bg-amber-500/10" },
+  MEETING_STATUS: { label: "Reunião", icon: CalendarClock, color: "text-sky-600 dark:text-sky-400 bg-sky-500/10" },
+  COMPLETE_PROFILE: { label: "Cadastro", icon: UserCog, color: "text-orange-700 dark:text-orange-400 bg-orange-500/10" },
+  REPLY: { label: "Responder", icon: Reply, color: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" },
+  BOT_NOTE: { label: "Aviso do bot", icon: Bot, color: "text-teal-600 dark:text-teal-400 bg-teal-500/10" },
   AI: { label: "IA", icon: Sparkles, color: "text-primary bg-primary/10" },
-  BIRTHDAY_GIFT: { label: "Presente", icon: Gift, color: "text-pink-400 bg-pink-500/10" },
-  BIRTHDAY: { label: "Aniversário", icon: Cake, color: "text-pink-400 bg-pink-500/10" },
+  BIRTHDAY_GIFT: { label: "Presente", icon: Gift, color: "text-pink-600 dark:text-pink-400 bg-pink-500/10" },
+  BIRTHDAY: { label: "Aniversário", icon: Cake, color: "text-pink-600 dark:text-pink-400 bg-pink-500/10" },
 };
 
 const errMsg = (e: any) => e?.response?.data?.message || e?.message || "Erro ao carregar.";
@@ -144,13 +144,13 @@ export default function TarefasPage() {
             <p className="text-sm text-foreground whitespace-pre-line">{summary.text}</p>
           </div>
         )}
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
         {!tasks ? (
           <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
         ) : tasks.length === 0 ? (
           <div className="text-center py-20">
-            <Check className="w-8 h-8 mx-auto text-emerald-400 mb-2" />
+            <Check className="w-8 h-8 mx-auto text-emerald-600 dark:text-emerald-400 mb-2" />
             <p className="text-sm text-muted-foreground">
               {filter === "today" ? "Nada para hoje." : filter === "overdue" ? "Nenhuma tarefa atrasada." : filter === "closed" ? "Nenhuma tarefa fechada nos últimos 14 dias." : "Nenhuma tarefa aberta."}
             </p>
@@ -174,9 +174,9 @@ export default function TarefasPage() {
                     </div>
                     {t.kind === "BIRTHDAY" ? (
                       <div className="mt-1.5 rounded-xl border border-pink-500/20 bg-pink-500/5 p-3">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-pink-400 mb-1">Mensagem pronta (revise antes de enviar)</p>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-pink-600 dark:text-pink-400 mb-1">Mensagem pronta (revise antes de enviar)</p>
                         <p className="text-sm text-foreground whitespace-pre-line">{t.reason}</p>
-                        <button onClick={() => copy(t)} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-pink-400 hover:underline">
+                        <button onClick={() => copy(t)} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-pink-600 dark:text-pink-400 hover:underline">
                           {copied === t.id ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied === t.id ? "Copiada" : "Copiar mensagem"}
                         </button>
                       </div>
@@ -189,7 +189,7 @@ export default function TarefasPage() {
                           {t.status === "DONE" ? "Concluída" : "Dispensada"}{t.closedBy ? ` por ${t.closedBy}` : ""}{t.closedAt ? ` · ${fmt(t.closedAt)}` : ""}
                         </span>
                       ) : (
-                        <span className={`inline-flex items-center gap-1 font-medium ${due.late ? "text-red-400" : "text-foreground"}`}>
+                        <span className={`inline-flex items-center gap-1 font-medium ${due.late ? "text-red-600 dark:text-red-400" : "text-foreground"}`}>
                           {due.late && <AlertTriangle className="w-3 h-3" />}{due.text}
                         </span>
                       )}

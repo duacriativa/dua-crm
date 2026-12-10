@@ -396,7 +396,7 @@ export function SendTemplateModal({ conversationId, contactName, onClose, onSent
           <p className="flex items-center gap-2 font-semibold text-gray-900">
             <FileText className="w-4 h-4 text-brand-600" />{selected ? selected.name : "Enviar template"}
           </p>
-          <button onClick={onClose} className="p-1 text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} className="p-1 text-muted-foreground hover:text-gray-600"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-3">
@@ -406,7 +406,7 @@ export function SendTemplateModal({ conversationId, contactName, onClose, onSent
           )}
           {!selected && templates.map((t) => (
             <button key={t.id} onClick={() => choose(t)} className="w-full text-left rounded-xl border border-gray-200 p-3 hover:border-brand-300 hover:bg-brand-50/40">
-              <p className="text-sm font-semibold text-gray-900">{t.name} <span className="text-[11px] font-normal text-gray-400">· {CATEGORY_LABEL[t.category] ?? t.category} · {t.language}</span></p>
+              <p className="text-sm font-semibold text-gray-900">{t.name} <span className="text-[11px] font-normal text-muted-foreground">· {CATEGORY_LABEL[t.category] ?? t.category} · {t.language}</span></p>
               <p className="text-xs text-gray-600 line-clamp-2 whitespace-pre-wrap">{comp(t, "BODY")?.text}</p>
             </button>
           ))}

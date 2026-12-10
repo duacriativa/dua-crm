@@ -70,11 +70,11 @@ const LOADING_STEPS = [
 ];
 
 const SEG_COLOR: Record<string, string> = {
-  NEW: "bg-blue-500/15 text-blue-400 border-blue-500/30",
-  ACTIVE: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  VIP: "bg-amber-500/15 text-amber-400 border-amber-500/30",
-  AT_RISK: "bg-red-500/15 text-red-400 border-red-500/30",
-  DORMANT: "bg-slate-500/15 text-slate-400 border-slate-500/30",
+  NEW: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
+  ACTIVE: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+  VIP: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
+  AT_RISK: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30",
+  DORMANT: "bg-slate-500/15 text-muted-foreground border-slate-500/30",
 };
 const SEG_LABEL: Record<string, string> = {
   NEW: "Novo", ACTIVE: "Ativo", VIP: "VIP", AT_RISK: "Em Risco", DORMANT: "Inativo",
@@ -643,7 +643,7 @@ function ContractsSection({ contactId, contactName }: { contactId: string; conta
                 </div>
                 <button
                   onClick={() => setCancelId(c.id)}
-                  className="text-[10px] text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-all"
+                  className="text-[10px] text-red-600 dark:text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-all"
                 >
                   Cancelar
                 </button>
@@ -1135,7 +1135,7 @@ export default function ContactProfilePage() {
                             ? "text-primary font-bold scale-105"
                             : i < analysisStep
                             ? "text-green-500 line-through opacity-60"
-                            : "text-gray-300"
+                            : "text-muted-foreground"
                         }`}
                       >
                         <span className={`w-2 h-2 rounded-full ${
@@ -1162,13 +1162,13 @@ export default function ContactProfilePage() {
                     {parsedAnalysis.pontos_fortes && parsedAnalysis.pontos_fortes.length > 0 && (
                       <div className="bg-green-500/10 rounded-2xl p-4 border border-green-500/20">
                         <div className="flex items-center gap-2 mb-3">
-                          <Star size={14} className="text-green-400" />
-                          <span className="text-xs font-bold text-green-400 uppercase tracking-wider">Pontos Fortes</span>
+                          <Star size={14} className="text-green-600 dark:text-green-400" />
+                          <span className="text-xs font-bold text-green-600 dark:text-green-400 uppercase tracking-wider">Pontos Fortes</span>
                         </div>
                         <ul className="space-y-1.5">
                           {parsedAnalysis.pontos_fortes.map((p, i) => (
                             <li key={i} className="text-xs text-foreground flex gap-2">
-                              <span className="text-green-400 mt-0.5 shrink-0">•</span>{p}
+                              <span className="text-green-600 dark:text-green-400 mt-0.5 shrink-0">•</span>{p}
                             </li>
                           ))}
                         </ul>
@@ -1178,13 +1178,13 @@ export default function ContactProfilePage() {
                     {parsedAnalysis.oportunidades && parsedAnalysis.oportunidades.length > 0 && (
                       <div className="bg-blue-500/10 rounded-2xl p-4 border border-blue-500/20">
                         <div className="flex items-center gap-2 mb-3">
-                          <TrendingUp size={14} className="text-blue-400" />
-                          <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">Oportunidades</span>
+                          <TrendingUp size={14} className="text-blue-600 dark:text-blue-400" />
+                          <span className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Oportunidades</span>
                         </div>
                         <ul className="space-y-1.5">
                           {parsedAnalysis.oportunidades.map((o, i) => (
                             <li key={i} className="text-xs text-foreground flex gap-2">
-                              <span className="text-blue-400 mt-0.5 shrink-0">•</span>{o}
+                              <span className="text-blue-600 dark:text-blue-400 mt-0.5 shrink-0">•</span>{o}
                             </li>
                           ))}
                         </ul>
@@ -1194,13 +1194,13 @@ export default function ContactProfilePage() {
                     {parsedAnalysis.alertas && parsedAnalysis.alertas.length > 0 && (
                       <div className="bg-amber-500/10 rounded-2xl p-4 border border-amber-500/20">
                         <div className="flex items-center gap-2 mb-3">
-                          <AlertTriangle size={14} className="text-amber-400" />
-                          <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">Alertas</span>
+                          <AlertTriangle size={14} className="text-amber-700 dark:text-amber-400" />
+                          <span className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">Alertas</span>
                         </div>
                         <ul className="space-y-1.5">
                           {parsedAnalysis.alertas.map((a, i) => (
                             <li key={i} className="text-xs text-foreground flex gap-2">
-                              <span className="text-amber-400 mt-0.5 shrink-0">•</span>{a}
+                              <span className="text-amber-700 dark:text-amber-400 mt-0.5 shrink-0">•</span>{a}
                             </li>
                           ))}
                         </ul>
@@ -1210,8 +1210,8 @@ export default function ContactProfilePage() {
                     {parsedAnalysis.estrategia_recomendada && (
                       <div className="bg-violet-500/10 rounded-2xl p-4 border border-violet-500/20">
                         <div className="flex items-center gap-2 mb-3">
-                          <Zap size={14} className="text-violet-400" />
-                          <span className="text-xs font-bold text-violet-400 uppercase tracking-wider">Estratégia</span>
+                          <Zap size={14} className="text-violet-600 dark:text-violet-400" />
+                          <span className="text-xs font-bold text-violet-600 dark:text-violet-400 uppercase tracking-wider">Estratégia</span>
                         </div>
                         <p className="text-xs text-foreground leading-relaxed">{parsedAnalysis.estrategia_recomendada}</p>
                       </div>
@@ -1221,8 +1221,8 @@ export default function ContactProfilePage() {
                   {parsedAnalysis.mensagem_whatsapp && (
                     <div className="bg-emerald-500/10 rounded-2xl p-4 border border-emerald-500/20">
                       <div className="flex items-center gap-2 mb-3">
-                        <MessageCircle size={14} className="text-emerald-400" />
-                        <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">Mensagem WhatsApp Pronta</span>
+                        <MessageCircle size={14} className="text-emerald-600 dark:text-emerald-400" />
+                        <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Mensagem WhatsApp Pronta</span>
                       </div>
                       <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">{parsedAnalysis.mensagem_whatsapp}</p>
                     </div>
@@ -1263,7 +1263,7 @@ export default function ContactProfilePage() {
                           setMessageCopied(true);
                           setTimeout(() => setMessageCopied(false), 2000);
                         }}
-                        className="flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors border border-emerald-500/20"
+                        className="flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors border border-emerald-500/20"
                       >
                         <Copy size={14} /> {messageCopied ? "✓ Copiada!" : "Copiar mensagem curta"}
                       </button>
@@ -1288,7 +1288,7 @@ export default function ContactProfilePage() {
                   </div>
 
                   {parsedAnalysis && typeof parsedAnalysis.score !== "number" && (
-                    <p className="text-xs text-amber-400 flex items-center gap-1.5">
+                    <p className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
                       <AlertTriangle size={12} /> Sem dados reais do perfil: o PDF e a análise para o cliente ficariam genéricos, por isso não aparecem.
                     </p>
                   )}
@@ -1315,7 +1315,7 @@ export default function ContactProfilePage() {
                         1) Mande a mensagem curta. 2) Se o cliente topar, envie o PDF ou o diagnóstico em texto pelo WhatsApp Business.
                         Os alertas internos não aparecem: o texto é reescrito no tom do cliente.
                       </p>
-                      {diagnosisError && <p className="text-xs text-red-400">{diagnosisError}</p>}
+                      {diagnosisError && <p className="text-xs text-red-600 dark:text-red-400">{diagnosisError}</p>}
                       {!diagnosis && (
                         <button
                           onClick={() => ensureDiagnosis()}
@@ -1339,7 +1339,7 @@ export default function ContactProfilePage() {
                               href={whatsappLink(diagnosis)}
                               target="_blank"
                               rel="noreferrer"
-                              className="flex items-center gap-2 px-4 py-2 rounded-xl font-semibold text-sm text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors border border-emerald-500/20"
+                              className="flex items-center gap-2 px-4 py-2 rounded-xl font-semibold text-sm text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors border border-emerald-500/20"
                             >
                               <MessageCircle size={14} /> Abrir no WhatsApp
                             </a>
@@ -1414,7 +1414,7 @@ export default function ContactProfilePage() {
                     </span>
                   ))
                 ) : (
-                  <p className="text-xs text-gray-300 px-1 italic">Nenhuma tag</p>
+                  <p className="text-xs text-muted-foreground px-1 italic">Nenhuma tag</p>
                 )}
               </div>
             </div>

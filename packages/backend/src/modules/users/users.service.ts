@@ -37,6 +37,13 @@ export class UsersService {
     return user;
   }
 
+  async me(userId: string) {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, name: true, email: true, role: true, tenant: { select: { name: true, plan: true } } },
+    });
+  }
+
   async getSignatures(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },

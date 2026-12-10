@@ -16,6 +16,12 @@ export class UsersController {
     return this.usersService.findAll(req.user.tenantId);
   }
 
+  /** GET /users/me — quem está logado (nome, papel e empresa), para o menu do usuário */
+  @Get('me')
+  me(@Req() req: any) {
+    return this.usersService.me(req.user.id);
+  }
+
   /** GET /users/me/signatures — assinaturas do usuário logado */
   @Get('me/signatures')
   getSignatures(@Req() req: any) {

@@ -30,7 +30,7 @@ function EditorPage() {
   if (!bot) {
     return (
       <div className="fixed inset-0 z-40 bg-gray-50 flex items-center justify-center text-sm text-gray-500">
-        {error || <Loader2 className="w-5 h-5 animate-spin text-gray-400" />}
+        {error || <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
       </div>
     );
   }

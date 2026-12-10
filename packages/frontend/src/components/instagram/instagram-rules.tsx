@@ -64,7 +64,7 @@ export function InstagramRules() {
           <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
             <Instagram className="w-4 h-4 text-pink-500" /> Instagram — palavras-chave
           </h2>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             Comentário, story ou DM com a palavra → mensagem automática no Direct
             {status?.username && <> de <b>@{status.username}</b></>}
           </p>
@@ -78,14 +78,14 @@ export function InstagramRules() {
       </div>
 
       {error && <p className="text-sm text-red-600 mb-3">{error}</p>}
-      {status === null && !error && <div className="flex justify-center py-6 text-gray-400"><Loader2 className="w-5 h-5 animate-spin" /></div>}
+      {status === null && !error && <div className="flex justify-center py-6 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" /></div>}
       {status && !status.connected && (
         <div className="bg-white rounded-2xl border border-gray-100 p-4 text-sm text-gray-500">
           Conecte o Instagram em <a href="/dashboard/configuracoes" className="text-brand-600 font-semibold underline">Configurações → Integrações</a> para criar as regras.
         </div>
       )}
       {status?.connected && rules.length === 0 && (
-        <div className="bg-white rounded-2xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-400">
+        <div className="bg-white rounded-2xl border border-dashed border-gray-200 p-6 text-center text-sm text-muted-foreground">
           Nenhuma regra ainda. Ex.: quem comentar <b>EBOOK</b> no reel recebe o link na DM.
         </div>
       )}
@@ -93,12 +93,12 @@ export function InstagramRules() {
       <div className="space-y-2">
         {rules.map((r) => (
           <div key={r.id} className="bg-white rounded-2xl border border-gray-100 p-4 flex items-start gap-3">
-            <div className={`p-2 rounded-xl ${r.active ? "bg-pink-50 text-pink-600" : "bg-gray-100 text-gray-400"}`}>{TRIGGERS[r.trigger]?.icon}</div>
+            <div className={`p-2 rounded-xl ${r.active ? "bg-pink-50 text-pink-600" : "bg-gray-100 text-muted-foreground"}`}>{TRIGGERS[r.trigger]?.icon}</div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <p className="font-semibold text-sm text-gray-900">{r.name}</p>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${r.active ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>{r.active ? "Ativa" : "Pausada"}</span>
-                <span className="text-[11px] text-gray-400">{TRIGGERS[r.trigger]?.label}</span>
+                <span className="text-[11px] text-muted-foreground">{TRIGGERS[r.trigger]?.label}</span>
               </div>
               <p className="text-xs text-gray-500 mt-1">
                 {r.trigger === "STORY_MENTION" ? "Qualquer menção" : r.trigger === "FIRST_DM" ? "Primeira mensagem" : r.keywords.length ? <>Palavras: {r.keywords.map((k) => <b key={k} className="mr-1">{k}</b>)}</> : "Qualquer texto"}
@@ -106,18 +106,18 @@ export function InstagramRules() {
                 {r.publicReplies.length > 0 && <> · responde no comentário</>}
                 {r.buttons?.length > 0 && <> · {r.buttons.length} botão(ões)</>}
               </p>
-              <p className="text-xs text-gray-400 mt-1 truncate">DM: {r.dmText}</p>
+              <p className="text-xs text-muted-foreground mt-1 truncate">DM: {r.dmText}</p>
             </div>
             <div className="text-right shrink-0">
               <p className="text-lg font-bold text-gray-900 leading-none">{r.runCount}</p>
-              <p className="text-[10px] text-gray-400">respostas</p>
+              <p className="text-[10px] text-muted-foreground">respostas</p>
             </div>
             <div className="flex gap-1 shrink-0">
-              <button onClick={() => toggle(r)} title={r.active ? "Pausar" : "Ativar"} className="p-2 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700">
+              <button onClick={() => toggle(r)} title={r.active ? "Pausar" : "Ativar"} className="p-2 rounded-lg text-muted-foreground hover:bg-gray-100 hover:text-gray-700">
                 {r.active ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
               </button>
-              <button onClick={() => setEditing({ ...r })} title="Editar" className="p-2 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700"><Pencil className="w-4 h-4" /></button>
-              <button onClick={() => remove(r)} title="Excluir" className="p-2 rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
+              <button onClick={() => setEditing({ ...r })} title="Editar" className="p-2 rounded-lg text-muted-foreground hover:bg-gray-100 hover:text-gray-700"><Pencil className="w-4 h-4" /></button>
+              <button onClick={() => remove(r)} title="Excluir" className="p-2 rounded-lg text-muted-foreground hover:bg-red-50 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
             </div>
           </div>
         ))}
@@ -180,14 +180,14 @@ function RuleEditor({ rule, onClose, onSaved }: {
     } catch (e) { setError(errMsg(e)); } finally { setSaving(false); }
   };
 
-  const input = "w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500";
+  const input = "w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-brand-500";
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-bold text-gray-900">{form.id ? "Editar regra" : "Nova regra do Instagram"}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} className="p-1.5 rounded-lg text-muted-foreground hover:bg-gray-100"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="space-y-4">
@@ -206,24 +206,24 @@ function RuleEditor({ rule, onClose, onSaved }: {
                 </button>
               ))}
             </div>
-            <p className="text-[11px] text-gray-400 mt-1.5">{TRIGGERS[form.trigger].hint}</p>
+            <p className="text-[11px] text-muted-foreground mt-1.5">{TRIGGERS[form.trigger].hint}</p>
           </div>
 
           {form.trigger !== "STORY_MENTION" && form.trigger !== "FIRST_DM" && (
             <label className="block">
               <span className="text-xs font-semibold text-gray-600">Palavras-chave (separadas por vírgula)</span>
               <input value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="ebook, quero, link" className={`${input} mt-1`} />
-              <span className="text-[11px] text-gray-400">Ignora maiúsculas e acentos. Vazio = responde qualquer texto.</span>
+              <span className="text-[11px] text-muted-foreground">Ignora maiúsculas e acentos. Vazio = responde qualquer texto.</span>
             </label>
           )}
 
           {form.trigger === "COMMENT" && (
             <div>
               <span className="text-xs font-semibold text-gray-600">Em quais posts</span>
-              <p className="text-[11px] text-gray-400 mb-1.5">{form.mediaIds.length ? `${form.mediaIds.length} selecionado(s)` : "Nenhum selecionado = vale para todos os posts e reels"}</p>
+              <p className="text-[11px] text-muted-foreground mb-1.5">{form.mediaIds.length ? `${form.mediaIds.length} selecionado(s)` : "Nenhum selecionado = vale para todos os posts e reels"}</p>
               {mediaError && <p className="text-xs text-red-600 mb-1">{mediaError}</p>}
               {media === null ? (
-                <p className="text-xs text-gray-400 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Buscando posts…</p>
+                <p className="text-xs text-muted-foreground flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Buscando posts…</p>
               ) : (
                 <div className="grid grid-cols-4 gap-1.5 max-h-48 overflow-y-auto">
                   {media.map((m) => {
@@ -247,22 +247,22 @@ function RuleEditor({ rule, onClose, onSaved }: {
             <span className="text-xs font-semibold text-gray-600">Mensagem na DM</span>
             <textarea value={form.dmText} onChange={(e) => set({ dmText: e.target.value })} rows={4} maxLength={1000}
               placeholder="Oi {{primeiro_nome}}! Aqui está o link do e-book: https://…" className={`${input} mt-1 resize-none`} />
-            <span className="text-[11px] text-gray-400">Use {"{{primeiro_nome}}"}, {"{{nome}}"} ou {"{{usuario}}"} (o @).</span>
+            <span className="text-[11px] text-muted-foreground">Use {"{{primeiro_nome}}"}, {"{{nome}}"} ou {"{{usuario}}"} (o @).</span>
           </label>
 
           <div>
             <span className="text-xs font-semibold text-gray-600">Botões (até 3)</span>
-            <p className="text-[11px] text-gray-400 mb-1.5">Com link abre o site. Sem link, o toque responde o texto do botão: crie uma regra "Palavra-chave na DM" com ele para continuar a conversa.</p>
+            <p className="text-[11px] text-muted-foreground mb-1.5">Com link abre o site. Sem link, o toque responde o texto do botão: crie uma regra "Palavra-chave na DM" com ele para continuar a conversa.</p>
             <div className="space-y-1.5">
               {form.buttons.map((b, i) => (
                 <div key={i} className="flex gap-1.5 items-center">
-                  {b.url !== undefined ? <Link2 className="w-4 h-4 text-gray-400 shrink-0" /> : <Reply className="w-4 h-4 text-gray-400 shrink-0" />}
+                  {b.url !== undefined ? <Link2 className="w-4 h-4 text-muted-foreground shrink-0" /> : <Reply className="w-4 h-4 text-muted-foreground shrink-0" />}
                   <input value={b.title} maxLength={20} onChange={(e) => setButton(i, { title: e.target.value })} placeholder="Texto (até 20)" className={`${input} w-36`} />
                   {b.url !== undefined && (
                     <input value={b.url} onChange={(e) => setButton(i, { url: e.target.value })} placeholder="https://duacriativa.com.br" className={`${input} flex-1`} />
                   )}
-                  {b.url === undefined && <span className="flex-1 text-[11px] text-gray-400">responde "{b.title || "…"}"</span>}
-                  <button type="button" onClick={() => set({ buttons: form.buttons.filter((_, j) => j !== i) })} className="p-1.5 text-gray-400 hover:text-red-600"><X className="w-4 h-4" /></button>
+                  {b.url === undefined && <span className="flex-1 text-[11px] text-muted-foreground">responde "{b.title || "…"}"</span>}
+                  <button type="button" onClick={() => set({ buttons: form.buttons.filter((_, j) => j !== i) })} className="p-1.5 text-muted-foreground hover:text-red-600"><X className="w-4 h-4" /></button>
                 </div>
               ))}
             </div>
@@ -297,7 +297,7 @@ function RuleEditor({ rule, onClose, onSaved }: {
                 {creatingFunnel ? "Criando…" : "+ Criar funil Instagram (para os leads do Instagram)"}
               </button>
             )}
-            <p className="text-[11px] text-gray-400 mt-1">Quem já tem card nesse funil fica onde está. Leads do funil Instagram não entram em Vendas sozinhos: quando esquentar, mova para "Enviado para Vendas" e crie o card em Vendas.</p>
+            <p className="text-[11px] text-muted-foreground mt-1">Quem já tem card nesse funil fica onde está. Leads do funil Instagram não entram em Vendas sozinhos: quando esquentar, mova para "Enviado para Vendas" e crie o card em Vendas.</p>
           </div>
 
           <label className="block">

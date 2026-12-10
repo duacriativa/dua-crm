@@ -248,7 +248,7 @@ export default function ServicosPage() {
                         <h3 className="font-bold text-foreground text-base leading-tight">{s.name}</h3>
                         {s.description && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{s.description}</p>}
                       </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${s.isActive ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" : "bg-slate-500/15 text-slate-400 border-slate-500/30"}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${s.isActive ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" : "bg-slate-500/15 text-muted-foreground border-slate-500/30"}`}>
                         {s.isActive ? "Ativo" : "Inativo"}
                       </span>
                     </div>
@@ -283,7 +283,7 @@ export default function ServicosPage() {
                         <Edit2 className="w-3.5 h-3.5" />Editar
                       </button>
                       <button onClick={() => setDeleteConfirm(s.id)}
-                        className="p-2 text-red-400 border border-red-500/20 rounded-xl hover:bg-red-500/10 transition-colors">
+                        className="p-2 text-red-600 dark:text-red-400 border border-red-500/20 rounded-xl hover:bg-red-500/10 transition-colors">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -313,14 +313,14 @@ export default function ServicosPage() {
                       <td className="px-4 py-3 font-bold text-primary">R$ {s.price.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</td>
                       <td className="px-4 py-3 text-xs text-muted-foreground">{s.isRecurring ? (s.recurringPeriod ?? "sim") : "não"}</td>
                       <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${s.isActive ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" : "bg-slate-500/15 text-slate-400 border-slate-500/30"}`}>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${s.isActive ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" : "bg-slate-500/15 text-muted-foreground border-slate-500/30"}`}>
                           {s.isActive ? "Ativo" : "Inativo"}
                         </span>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                           <button onClick={() => openEdit(s)} className="p-1.5 rounded-lg hover:bg-muted/60 text-muted-foreground hover:text-foreground"><Edit2 className="w-4 h-4" /></button>
-                          <button onClick={() => setDeleteConfirm(s.id)} className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400"><Trash2 className="w-4 h-4" /></button>
+                          <button onClick={() => setDeleteConfirm(s.id)} className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-600 dark:text-red-400"><Trash2 className="w-4 h-4" /></button>
                         </div>
                       </td>
                     </tr>
@@ -404,7 +404,7 @@ export default function ServicosPage() {
               <>
                 <div className="flex-1 overflow-y-auto scrollbar-none px-6 py-5 space-y-4">
                   <div>
-                    <label className="text-sm font-medium text-foreground block mb-1.5">Nome do Serviço <span className="text-red-400">*</span></label>
+                    <label className="text-sm font-medium text-foreground block mb-1.5">Nome do Serviço <span className="text-red-600 dark:text-red-400">*</span></label>
                     <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                       placeholder="Ex: Logo Design" autoFocus className={inp} />
                   </div>

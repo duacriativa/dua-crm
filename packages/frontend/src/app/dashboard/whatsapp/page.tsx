@@ -38,8 +38,8 @@ function isLidPhone(phone?: string) {
 
 /** Cores para nomes de remetentes em grupos (por inicial) */
 const SENDER_COLORS = [
-  "text-rose-400", "text-emerald-400", "text-blue-400", "text-amber-400",
-  "text-violet-400", "text-cyan-400", "text-pink-400", "text-teal-400",
+  "text-rose-600 dark:text-rose-400", "text-emerald-600 dark:text-emerald-400", "text-blue-600 dark:text-blue-400", "text-amber-700 dark:text-amber-400",
+  "text-violet-600 dark:text-violet-400", "text-cyan-600 dark:text-cyan-400", "text-pink-600 dark:text-pink-400", "text-teal-600 dark:text-teal-400",
 ];
 function senderColor(name: string) {
   return SENDER_COLORS[(name?.charCodeAt(0) ?? 0) % SENDER_COLORS.length];
@@ -168,7 +168,7 @@ function ConvList({ conversations, loading, search, setSearch, tab, setTab, sele
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-bold text-foreground">WhatsApp</h1>
           <div className="flex items-center gap-0.5">
-            <button title="Automações" className="p-1.5 rounded-lg text-emerald-400 hover:bg-muted/50 transition-colors"><Zap className="w-4 h-4" /></button>
+            <button title="Automações" className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-muted/50 transition-colors"><Zap className="w-4 h-4" /></button>
             <button title="Grupos" onClick={() => setTab("all")} className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted/50 transition-colors"><Users className="w-4 h-4" /></button>
             <button title="Adicionar uma conversa" className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted/50 transition-colors"><MessageSquarePlus className="w-4 h-4" /></button>
             <button title="Configurações" onClick={onOpenSettings} className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted/50 transition-colors"><Settings className="w-4 h-4" /></button>
@@ -220,10 +220,10 @@ function ConvList({ conversations, loading, search, setSearch, tab, setTab, sele
                     : conv.lastMessage?.startsWith("[documento]") ? "📄 Documento"
                     : conv.lastMessage ?? (conv.isGroup ? "Grupo" : "Sem mensagens")}
                 </p>
-                {conv.contact?.qualification === 'ULTRA' && <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-amber-500/20 text-amber-400 shrink-0">Quente</span>}
-                {conv.contact?.qualification === 'QUALIFIED' && <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-emerald-500/20 text-emerald-400 shrink-0">Qualificado</span>}
+                {conv.contact?.qualification === 'ULTRA' && <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-400 shrink-0">Quente</span>}
+                {conv.contact?.qualification === 'QUALIFIED' && <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0">Qualificado</span>}
                 {(!conv.contact?.qualification || conv.contact?.qualification === 'UNQUALIFIED') && !conv.isGroup && <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-primary/20 text-primary shrink-0">Novo Lead</span>}
-                {conv.contact?.type === 'CLIENT' && <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-violet-500/20 text-violet-400 shrink-0">Cliente</span>}
+                {conv.contact?.type === 'CLIENT' && <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-violet-500/20 text-violet-600 dark:text-violet-400 shrink-0">Cliente</span>}
               </div>
               <div className="flex items-center justify-between">
                 {conv.unreadCount > 0 && (
