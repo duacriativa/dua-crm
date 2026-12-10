@@ -981,6 +981,7 @@ function ConversasInner() {
       forceScrollRef.current = true;
       setNotes((prev) => [...prev.filter((n) => n.id !== note.id), note]);
       setNewMessage("");
+      setNoteMode(false); // nota salva: volta para o modo mensagem
     } catch {
       alert("Sem conexão com o servidor. A nota não foi salva.");
     } finally {
@@ -1655,14 +1656,16 @@ function ConversasInner() {
         )}
         {suggestion === null && (
           <div className="flex flex-wrap items-center gap-1 mb-2 text-xs font-semibold">
-            <button onClick={() => setNoteMode(false)}
-              className={`flex items-center gap-1 px-3 py-1 rounded-full ${!noteMode ? "bg-brand-50 text-brand-700 border border-brand-200" : "text-gray-500 hover:bg-gray-100 border border-transparent"}`}>
-              <MessageCircle className="w-3.5 h-3.5" />Mensagem
-            </button>
-            <button onClick={() => { setNoteMode(true); setReplyingTo(null); focusInput(); }}
-              title="Só a equipe vê. Não vai para o WhatsApp."
-              className={`flex items-center gap-1 px-3 py-1 rounded-full ${noteMode ? "bg-amber-50 text-amber-800 border border-amber-200" : "text-gray-500 hover:bg-gray-100 border border-transparent"}`}>
-              <StickyNote className="w-3.5 h-3.5" />Nota interna
+            {/* Sugerir resposta no lugar da antiga aba "Mensagem"; a nota interna liga e desliga no próprio botão */}
+            {!noteMode && <button onClick={() => requestSuggestion()} title="A IA lê a conversa e sugere uma resposta (usa o que você já digitou)"
+              className="flex items-center gap-1 px-3 py-1 text-brand-700 bg-brand-50 border border-brand-200 rounded-full hover:bg-brand-100">
+              <Sparkles className="w-3.5 h-3.5" />Sugerir resposta
+            </button>}
+            <button onClick={() => { if (noteMode) { setNoteMode(false); } else { setNoteMode(true); setReplyingTo(null); } focusInput(); }}
+              title={noteMode ? "Voltar a escrever para o cliente" : "Só a equipe vê. Não vai para o WhatsApp."}
+              aria-pressed={noteMode}
+              className={`flex items-center gap-1 px-3 py-1 rounded-full ${noteMode ? "bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100" : "text-gray-500 hover:bg-gray-100 border border-transparent"}`}>
+              <StickyNote className="w-3.5 h-3.5" />Nota interna{noteMode && <X className="w-3.5 h-3.5 ml-0.5" />}
             </button>
             <div className="ml-auto flex flex-wrap items-center justify-end gap-1 sm:gap-1.5">
             {/* Assinatura: fica aqui em cima (como no Dobrei) para a caixa de texto ter a largura toda */}
@@ -1702,10 +1705,6 @@ function ConversasInner() {
             {!noteMode && !isInstagram && <button onClick={() => setShowTemplate(true)} title="Enviar um template aprovado pela Meta"
               className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 text-gray-600 bg-gray-50 border border-gray-200 rounded-full hover:bg-gray-100">
               <FileText className="w-3.5 h-3.5" /><span className="hidden sm:inline">Template</span>
-            </button>}
-            {!noteMode && <button onClick={() => requestSuggestion()} title="A IA lê a conversa e sugere uma resposta (usa o que você já digitou)"
-              className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 text-brand-700 bg-brand-50 border border-brand-200 rounded-full hover:bg-brand-100">
-              <Sparkles className="w-3.5 h-3.5" /><span className="hidden sm:inline">Sugerir resposta</span>
             </button>}
             </div>
           </div>
@@ -1809,7 +1808,7 @@ function ConversasInner() {
             )}
           </div>
           <textarea value={newMessage} onChange={handleMessageChange} onKeyDown={handleKeyDown} onPaste={handlePaste}
-            placeholder={noteMode ? (noteRecipient ? `Mensagem para ${noteRecipient}: o cliente não vê` : "Nota interna: só a equipe vê, não vai para o WhatsApp") : pendingFile ? "Adicione uma legenda..." : replyingTo ? "Digite sua resposta..." : "Digite uma mensagem..."}
+            placeholder={noteMode ? (noteRecipient ? `Para ${noteRecipient}: o cliente não vê` : "Nota: só a equipe vê") : pendingFile ? "Adicione uma legenda..." : replyingTo ? "Digite sua resposta..." : "Digite uma mensagem..."}
             ref={textareaRef} data-autogrow rows={1} className="flex-1 min-w-0 resize-none bg-transparent text-gray-900 placeholder:text-muted-foreground pl-4 sm:pl-1 pr-1 py-2.5 text-sm focus:outline-none max-h-60 overflow-y-auto" style={{ minHeight: "40px" }} />
           {!noteMode && (
             <button
