@@ -132,3 +132,36 @@ describe('tom da equipe', () => {
     assert.equal(currentInstructions('meu roteiro'), 'meu roteiro');
   });
 });
+
+import { followUpDue, followUpHourOk, DEFAULT_FOLLOW_UP } from './agent-context';
+
+describe('lembrete quando o cliente some', () => {
+  const H = 3600_000, M = 60_000;
+  const now = Date.UTC(2026, 11, 10, 15, 0); // 12h em Brasília
+  const base = { now, cfg: DEFAULT_FOLLOW_UP, lastIsAi: true, nudges: 0 };
+
+  it('1º lembrete só depois do tempo escolhido', () => {
+    assert.equal(followUpDue({ ...base, lastAt: now - 20 * M, lastInboundAt: now - 21 * M }), null);
+    assert.equal(followUpDue({ ...base, lastAt: now - 31 * M, lastInboundAt: now - 32 * M }), 1);
+  });
+  it('nada quando a última mensagem é do cliente ou da equipe', () => {
+    assert.equal(followUpDue({ ...base, lastIsAi: false, lastAt: now - 2 * H, lastInboundAt: now - 2 * H }), null);
+  });
+  it('2º depois de 20h, ou antes de a janela de 24h fechar', () => {
+    assert.equal(followUpDue({ ...base, nudges: 1, lastAt: now - 5 * H, lastInboundAt: now - 6 * H }), null);
+    assert.equal(followUpDue({ ...base, nudges: 1, lastAt: now - 20 * H, lastInboundAt: now - 21 * H }), 2);
+    assert.equal(followUpDue({ ...base, cfg: { ...DEFAULT_FOLLOW_UP, secondHours: 23 }, nudges: 1, lastAt: now - 22 * H, lastInboundAt: now - 23.1 * H }), 2);
+  });
+  it('nunca fora da janela de 24h nem depois de 2 lembretes', () => {
+    assert.equal(followUpDue({ ...base, nudges: 1, lastAt: now - 23 * H, lastInboundAt: now - 24 * H }), null);
+    assert.equal(followUpDue({ ...base, nudges: 2, lastAt: now - 3 * H, lastInboundAt: now - 4 * H }), null);
+  });
+  it('desligado não manda', () => {
+    assert.equal(followUpDue({ ...base, cfg: { ...DEFAULT_FOLLOW_UP, enabled: false }, lastAt: now - 2 * H, lastInboundAt: now - 2 * H }), null);
+  });
+  it('só entre 8h e 21h de Brasília', () => {
+    assert.equal(followUpHourOk(now), true);
+    assert.equal(followUpHourOk(Date.UTC(2026, 11, 10, 2, 0)), false); // 23h
+    assert.equal(followUpHourOk(Date.UTC(2026, 11, 10, 10, 30)), false); // 7h30
+  });
+});

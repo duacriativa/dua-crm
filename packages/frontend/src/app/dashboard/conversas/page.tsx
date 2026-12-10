@@ -1504,10 +1504,15 @@ function ConversasInner() {
         <div className="flex items-center gap-1.5">
           {/* IA respondendo sozinha nesta conversa */}
           {aiState && !(selected.externalId || "").endsWith("@g.us") && (
-            <button onClick={() => toggleAi()} disabled={aiBusy} aria-pressed={aiState.active}
-              title={aiState.active ? "A IA está respondendo esta conversa. Clique para parar." : "Ligar a IA para responder esta conversa sozinha"}
-              className={`text-xs px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1 disabled:opacity-60 ${aiState.active ? "bg-brand-600 text-white hover:bg-brand-700" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
-              <Sparkles className="w-3.5 h-3.5" />{aiState.active ? <>IA<span className="hidden xl:inline"> atendendo</span></> : "IA"}
+            <button onClick={() => toggleAi()} disabled={aiBusy} role="switch" aria-checked={aiState.active} aria-label="IA respondendo esta conversa"
+              title={aiState.active ? "A IA está respondendo esta conversa. Toque para desligar." : "Ligar a IA para responder esta conversa sozinha"}
+              className="flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-full hover:bg-gray-100 disabled:opacity-60">
+              <span className={`flex items-center gap-1 text-xs font-semibold ${aiState.active ? "text-emerald-600" : "text-gray-500"}`}>
+                <Sparkles className="w-3.5 h-3.5" />IA
+              </span>
+              <span className={`relative inline-flex w-10 h-6 rounded-full transition-colors ${aiState.active ? "bg-emerald-500" : "bg-gray-300"}`}>
+                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${aiState.active ? "translate-x-4" : ""}`} />
+              </span>
             </button>
           )}
           {/* Status rápido */}
@@ -1725,7 +1730,7 @@ function ConversasInner() {
                         <p className="leading-relaxed whitespace-pre-wrap text-xs mt-1 opacity-90">{formatWhatsApp(msg.content)}</p>
                       )}
                       <div className={`flex items-center justify-end gap-1 mt-0.5 ${isOut ? "text-white/70" : "text-muted-foreground"}`}>
-                        {isOut && msg.senderName === "IA" && <span className="flex items-center gap-0.5 text-[10px] font-semibold" title="Respondida pela IA"><Sparkles className="w-2.5 h-2.5" />IA</span>}
+                        {isOut && (msg.senderName === "IA" || msg.senderName === "IA·lembrete") && <span className="flex items-center gap-0.5 text-[10px] font-semibold" title={msg.senderName === "IA" ? "Respondida pela IA" : "Lembrete da IA: o cliente tinha parado de responder"}><Sparkles className="w-2.5 h-2.5" />{msg.senderName === "IA" ? "IA" : "IA · lembrete"}</span>}
                         <span className="text-[10px]">{new Date(msg.sentAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
                         {isOut && (msg.errorCode ? (() => { const err = deliveryError(msg.errorCode, msg.errorMessage); return <span className="flex items-center gap-0.5 text-red-200 font-semibold cursor-help" title={err.title} onClick={(e) => { e.stopPropagation(); alert(err.title); }}><AlertCircle className="w-3 h-3" />{err.label}</span>; })() : msg.readAt ? <CheckCheck className="w-3 h-3 text-blue-700 dark:text-blue-300" /> : msg.deliveredAt ? <CheckCheck className="w-3 h-3" /> : <Check className="w-3 h-3" />)}
                       </div>

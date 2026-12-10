@@ -17,6 +17,7 @@ interface Config {
   name: string; tone: Tone; revealAi: boolean; instructions: string;
   channels: { whatsapp: Mode; instagram: Mode };
   model: Model;
+  followUp: { enabled: boolean; firstMinutes: number; secondHours: number };
 }
 interface Usage {
   model: string; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number; costUsd: number;
@@ -104,7 +105,7 @@ export default function AgenteIaPage() {
     if (!config) return;
     setSaving(true);
     try {
-      const body = patch ?? { name: config.name, tone: config.tone, revealAi: config.revealAi, instructions: config.instructions, model: config.model };
+      const body = patch ?? { name: config.name, tone: config.tone, revealAi: config.revealAi, instructions: config.instructions, model: config.model, followUp: config.followUp };
       const { data } = await api.put("/ai-agent/config", body);
       setSaved(data);
       setConfig((c) => (c ? { ...c, ...(patch ?? {}), channels: data.channels } : data));
@@ -248,6 +249,35 @@ export default function AgenteIaPage() {
                 <span className="block text-xs text-gray-500">Desligado: não se apresenta como IA, mas nunca nega se perguntarem.</span>
               </span>
             </label>
+            {config.followUp && (
+              <div className="rounded-xl border border-gray-200 p-3 space-y-2">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" checked={config.followUp.enabled}
+                    onChange={(e) => setConfig({ ...config, followUp: { ...config.followUp, enabled: e.target.checked } })}
+                    className="mt-0.5 w-4 h-4 accent-brand-600" />
+                  <span className="text-sm text-gray-700">
+                    Lembrete quando o cliente para de responder
+                    <span className="block text-xs text-gray-500">No máximo 2 lembretes, só entre 8h e 21h e dentro das 24h do WhatsApp. Se o cliente responder, a conversa segue normal.</span>
+                  </span>
+                </label>
+                {config.followUp.enabled && (
+                  <div className="flex flex-wrap items-center gap-2 pl-7 text-sm text-gray-700">
+                    <span>1º depois de</span>
+                    <select value={config.followUp.firstMinutes}
+                      onChange={(e) => setConfig({ ...config, followUp: { ...config.followUp, firstMinutes: Number(e.target.value) } })}
+                      className="border border-gray-200 rounded-lg px-2 py-1 text-sm">
+                      {[15, 30, 60, 120, 240].map((m) => <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>)}
+                    </select>
+                    <span>· 2º depois de</span>
+                    <select value={config.followUp.secondHours}
+                      onChange={(e) => setConfig({ ...config, followUp: { ...config.followUp, secondHours: Number(e.target.value) } })}
+                      className="border border-gray-200 rounded-lg px-2 py-1 text-sm">
+                      {[3, 6, 12, 20].map((h) => <option key={h} value={h}>{h} h</option>)}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
             <label className="block">
               <span className="text-xs font-semibold text-gray-600">Roteiro: o que perguntar e quando chamar a equipe</span>
               <textarea value={config.instructions} onChange={(e) => setConfig({ ...config, instructions: e.target.value })} rows={9}
