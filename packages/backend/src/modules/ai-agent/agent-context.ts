@@ -42,6 +42,8 @@ const TONES: Record<AgentConfig['tone'], string> = {
 
 /** Marca que a IA põe no começo da resposta quando a conversa deve ir para a equipe. */
 export const HANDOFF_TAG = '[EQUIPE]';
+/** A IA não achou a resposta na base: chama a equipe e a pergunta vai para "A IA não soube responder". */
+export const UNKNOWN_TAG = '[NAO_SEI]';
 
 const MAX_KNOWLEDGE = 80_000;
 
@@ -98,7 +100,7 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
     '- Não invente preços, prazos, links ou promessas. Use só o que está na conversa ou na base de conhecimento.',
     '- Nunca peça nem passe senhas, códigos de verificação ou dados de cartão.',
     opts.chat
-      ? `- Quando a conversa precisar da equipe (ver roteiro) ou você não souber responder, comece a resposta com ${HANDOFF_TAG} e diga ao cliente, de forma curta, que vai chamar alguém da equipe.`
+      ? `- Quando o roteiro mandar chamar a equipe (preço, proposta, contrato, reclamação), comece a resposta com ${HANDOFF_TAG} e diga ao cliente, de forma curta, que vai chamar alguém da equipe.\n- Quando o cliente perguntar algo que não está na conversa, no roteiro nem na base de conhecimento, não chute: comece a resposta com ${UNKNOWN_TAG} e diga, de forma curta, que vai confirmar com a equipe.`
       : '- Se não souber responder, diga que vai verificar com a equipe.',
     '',
     'Roteiro:',
@@ -112,12 +114,13 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
 export const AI_SENDER = 'IA';
 
 /** Separa a resposta da IA em balões e vê se ela pediu a equipe. */
-export function parseAgentReply(text: string): { bubbles: string[]; handoff: boolean } {
+export function parseAgentReply(text: string): { bubbles: string[]; handoff: boolean; unknown: boolean } {
   const trimmed = (text || '').trim();
-  const handoff = trimmed.includes(HANDOFF_TAG);
-  const clean = trimmed.split(HANDOFF_TAG).join('').trim();
+  const unknown = trimmed.includes(UNKNOWN_TAG);
+  const handoff = unknown || trimmed.includes(HANDOFF_TAG);
+  const clean = trimmed.split(HANDOFF_TAG).join('').split(UNKNOWN_TAG).join('').trim();
   const bubbles = clean.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).slice(0, 4);
-  return { bubbles, handoff };
+  return { bubbles, handoff, unknown };
 }
 
 interface TranscriptMessage {

@@ -6,6 +6,7 @@ import {
   buildAgentSystem, buildTranscript, configKey, loadAgentConfig, loadKnowledgeText, parseAgentReply,
 } from './agent-context';
 import { readPage, readSite } from './page-text';
+import { GAP_DAYS, recordGap } from './gaps';
 
 const KINDS = ['TEXT', 'QA', 'PAGE', 'SITE'] as const;
 const MODES: ChannelMode[] = ['off', 'suggest'];
@@ -16,18 +17,19 @@ export class AiAgentService {
   constructor(private readonly prisma: PrismaService) {}
 
   async overview(tenantId: string) {
-    const [config, cred, ig, knowledge, usage] = await Promise.all([
+    const [config, cred, ig, knowledge, usage, gaps] = await Promise.all([
       loadAgentConfig(this.prisma, tenantId),
       this.prisma.metaCredential.findUnique({ where: { tenantId }, select: { phoneNumberId: true } }),
       this.prisma.instagramAccount.findUnique({ where: { tenantId }, select: { username: true, pageName: true } }),
       this.listKnowledge(tenantId),
       this.monthUsage(tenantId),
+      this.listGaps(tenantId),
     ]);
     const channels = [
       { key: 'whatsapp', label: 'WhatsApp', detail: cred ? 'Número oficial conectado' : 'Nenhum número conectado', connected: !!cred, mode: config.channels.whatsapp },
       { key: 'instagram', label: 'Instagram', detail: ig ? `@${ig.username ?? ig.pageName ?? 'conta conectada'}` : 'Nenhuma conta conectada', connected: !!ig, mode: config.channels.instagram },
     ];
-    return { config, channels, knowledge, usage };
+    return { config, channels, knowledge, usage, gaps };
   }
 
   async saveConfig(tenantId: string, body: Partial<AgentConfig>) {
@@ -123,8 +125,12 @@ export class AiAgentService {
       prompt: `Conversa até agora:\n${transcript}\n\nEscreva a próxima resposta de ${config.name}. Responda só com o texto dos balões.`,
     });
     await recordUsage(this.prisma, tenantId, 'test', usage);
-    const { bubbles, handoff } = parseAgentReply(text);
-    return { bubbles, handoff, usage };
+    const { bubbles, handoff, unknown } = parseAgentReply(text);
+    // Também no teste: a pergunta vai para "A IA não soube responder" (dá para ensinar dali)
+    const gap = unknown
+      ? await recordGap(this.prisma, tenantId, transcript, { contactName: 'Conversa de teste', lastClientMessage: msgs[msgs.length - 1].text })
+      : null;
+    return { bubbles, handoff, unknown, gap, usage };
   }
 
   /** Gasto de IA do mês corrente: respostas, tokens e custo. */
@@ -146,5 +152,36 @@ export class AiAgentService {
     }
     const byFeature = Object.fromEntries(rows.map((r) => [r.feature, { replies: r._count._all, costUsd: r._sum.costUsd ?? 0 }]));
     return { since: start.toISOString(), replies, costUsd, byFeature };
+  }
+
+  // ─── A IA não soube responder ──────────────────────────────────────────────
+
+  /** Perguntas abertas dos últimos 30 dias, da mais nova para a mais antiga. */
+  listGaps(tenantId: string) {
+    const since = new Date(Date.now() - GAP_DAYS * 86_400_000);
+    return this.prisma.aiGap.findMany({
+      where: { tenantId, status: 'OPEN', createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: { id: true, question: true, contactName: true, conversationId: true, createdAt: true },
+    });
+  }
+
+  async dismissGap(tenantId: string, id: string) {
+    const { count } = await this.prisma.aiGap.updateMany({
+      where: { id, tenantId, status: 'OPEN' },
+      data: { status: 'DISMISSED', resolvedAt: new Date() },
+    });
+    if (!count) throw new NotFoundException('Pergunta não encontrada.');
+    return { ok: true };
+  }
+
+  /** Ensinar: vira uma Pergunta e resposta na base e sai da lista. */
+  async teachGap(tenantId: string, id: string, body: { question?: string; answer?: string }) {
+    const gap = await this.prisma.aiGap.findFirst({ where: { id, tenantId, status: 'OPEN' } });
+    if (!gap) throw new NotFoundException('Pergunta não encontrada.');
+    const item = await this.addKnowledge(tenantId, { kind: 'QA', title: body.question?.trim() || gap.question, content: body.answer });
+    await this.prisma.aiGap.update({ where: { id }, data: { status: 'TAUGHT', knowledgeId: item.id, resolvedAt: new Date() } });
+    return item;
   }
 }

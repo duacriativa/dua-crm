@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft, BookOpen, Check, ChevronDown, FileText, Globe, Instagram, Link2, Loader2, MessageCircle,
+  ArrowLeft, BookOpen, Check, ChevronDown, FileText, Globe, GraduationCap, HelpCircle, Instagram, Link2, Loader2, MessageCircle,
   MessageSquareText, Pencil, Plus, RefreshCw, RotateCcw, Send, Sparkles, Trash2, Type, UserRound, X,
 } from "lucide-react";
 import api from "@/lib/api";
@@ -28,6 +28,14 @@ interface Source {
   error: string | null; content: string; createdAt: string; updatedAt: string;
 }
 interface ChatMsg { from: "client" | "agent"; text: string; usage?: Usage }
+// Pergunta que a IA não soube responder (a equipe ensina a resposta)
+interface Gap { id: string; question: string; contactName: string | null; conversationId: string | null; createdAt: string }
+type EditorValue = { kind: Kind; id?: string; title: string; content: string; url: string; gapId?: string };
+
+const ago = (iso: string) => {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  return days <= 0 ? "hoje" : days === 1 ? "ontem" : days === 2 ? "anteontem" : `há ${days} dias`;
+};
 
 const DOLAR = 5.5; // conversão aproximada para mostrar em reais
 const brl = (usd: number) => (usd * DOLAR).toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: usd * DOLAR < 0.1 ? 4 : 2 });
@@ -72,12 +80,13 @@ export default function AgenteIaPage() {
   const [usage, setUsage] = useState<MonthUsage | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
-  const [editor, setEditor] = useState<{ kind: Kind; id?: string; title: string; content: string; url: string } | null>(null);
+  const [editor, setEditor] = useState<EditorValue | null>(null);
+  const [gaps, setGaps] = useState<Gap[]>([]);
 
   const load = useCallback(async () => {
     try {
       const { data } = await api.get("/ai-agent");
-      setConfig(data.config); setSaved(data.config); setChannels(data.channels); setSources(data.knowledge); setUsage(data.usage ?? null);
+      setConfig(data.config); setSaved(data.config); setChannels(data.channels); setSources(data.knowledge); setUsage(data.usage ?? null); setGaps(data.gaps ?? []);
       setLoadError("");
     } catch (e) {
       setLoadError(errMsg(e, "Não consegui carregar o Agente de IA."));
@@ -129,6 +138,12 @@ export default function AgenteIaPage() {
       setSources((xs) => xs.map((x) => (x.id === s.id ? { ...x, ...data } : x)));
       flash("Atualizado");
     } catch (e) { flash(errMsg(e, "Não consegui ler o endereço.")); }
+  };
+
+  const dismissGap = async (g: Gap) => {
+    setGaps((xs) => xs.filter((x) => x.id !== g.id));
+    try { await api.post(`/ai-agent/gaps/${g.id}/dismiss`); }
+    catch (e) { setGaps((xs) => [g, ...xs]); flash(errMsg(e, "Não consegui dispensar.")); }
   };
 
   if (loading) {
@@ -253,6 +268,10 @@ export default function AgenteIaPage() {
               <h2 className="text-xs font-bold tracking-wide text-gray-500 uppercase">O que a IA sabe</h2>
               <AddMenu onPick={(kind) => setEditor({ kind, title: "", content: "", url: "" })} />
             </div>
+            {gaps.length > 0 && (
+              <GapsCard gaps={gaps} onDismiss={dismissGap}
+                onTeach={(g) => setEditor({ kind: "QA", title: g.question, content: "", url: "", gapId: g.id })} />
+            )}
             {sources.length === 0 ? (
               <div className="bg-white border border-dashed border-gray-300 rounded-2xl p-6 text-center">
                 <BookOpen className="w-6 h-6 text-brand-500 mx-auto" />
@@ -271,7 +290,7 @@ export default function AgenteIaPage() {
           </section>
         </div>
 
-        <TestChat config={config} onSpent={(u) => setUsage((cur) => {
+        <TestChat config={config} onGap={(g) => setGaps((xs) => [g, ...xs.filter((x) => x.id !== g.id)])} onSpent={(u) => setUsage((cur) => {
           const base = cur ?? { replies: 0, costUsd: 0, byFeature: {} };
           const t = base.byFeature.test ?? { replies: 0, costUsd: 0 };
           return { replies: base.replies + 1, costUsd: base.costUsd + u.costUsd, byFeature: { ...base.byFeature, test: { replies: t.replies + 1, costUsd: t.costUsd + u.costUsd } } };
@@ -284,8 +303,9 @@ export default function AgenteIaPage() {
           onClose={() => setEditor(null)}
           onSaved={(s, isNew) => {
             setSources((xs) => (isNew ? [s, ...xs] : xs.map((x) => (x.id === s.id ? { ...x, ...s } : x))));
+            if (editor.gapId) setGaps((xs) => xs.filter((x) => x.id !== editor.gapId));
             setEditor(null);
-            flash(isNew ? "Fonte adicionada" : "Fonte salva");
+            flash(editor.gapId ? "Ensinado: a IA já usa essa resposta" : isNew ? "Fonte adicionada" : "Fonte salva");
           }}
         />
       )}
@@ -322,6 +342,39 @@ function ChannelCard({ channel, onMode, disabled }: { channel: Channel; onMode: 
         <p className="mt-3 text-xs text-gray-500">Conecte o canal primeiro para ligar a IA nele.</p>
       )}
       {channel.connected && <p className="mt-2 text-xs text-gray-500">{current.hint}</p>}
+    </div>
+  );
+}
+
+function GapsCard({ gaps, onTeach, onDismiss }: { gaps: Gap[]; onTeach: (g: Gap) => void; onDismiss: (g: Gap) => void }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? gaps : gaps.slice(0, 3);
+  return (
+    <div className="bg-white border border-amber-200 rounded-2xl p-4 mb-3">
+      <p className="flex items-center gap-2 text-sm font-bold text-gray-900">
+        <HelpCircle className="w-4 h-4 text-amber-600" />A IA não soube responder
+        <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">{gaps.length}</span>
+      </p>
+      <p className="text-xs text-gray-500 mt-0.5">Perguntas dos últimos 30 dias em que a IA chamou a equipe por não saber. Ensine a resposta e ela passa a responder sozinha.</p>
+      <div className="mt-3 space-y-2">
+        {shown.map((g) => (
+          <div key={g.id} className="bg-gray-50 rounded-xl p-3">
+            <p className="text-sm text-gray-800 whitespace-pre-wrap break-words">{g.question}</p>
+            <p className="text-[11px] text-gray-500 mt-1">{g.contactName || "Cliente"}, {ago(g.createdAt)}</p>
+            <div className="flex justify-end gap-2 mt-2">
+              <button onClick={() => onDismiss(g)} className="px-3 py-1.5 rounded-full text-xs font-semibold text-gray-600 hover:bg-gray-200">Dispensar</button>
+              <button onClick={() => onTeach(g)} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700 inline-flex items-center gap-1">
+                <GraduationCap className="w-3.5 h-3.5" />Ensinar resposta
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {gaps.length > 3 && (
+        <button onClick={() => setAll(!all)} className="mt-2 text-xs font-semibold text-brand-700 hover:underline">
+          {all ? "Mostrar menos" : `Ver todas (${gaps.length})`}
+        </button>
+      )}
     </div>
   );
 }
@@ -387,7 +440,7 @@ function IconBtn({ title, onClick, children }: { title: string; onClick: () => v
 }
 
 function SourceEditor({ value, onClose, onSaved }: {
-  value: { kind: Kind; id?: string; title: string; content: string; url: string };
+  value: EditorValue;
   onClose: () => void;
   onSaved: (s: Source, isNew: boolean) => void;
 }) {
@@ -400,7 +453,9 @@ function SourceEditor({ value, onClose, onSaved }: {
   const submit = async () => {
     setBusy(true); setError("");
     try {
-      const { data } = v.id
+      const { data } = v.gapId
+        ? await api.post(`/ai-agent/gaps/${v.gapId}/teach`, { question: v.title, answer: v.content })
+        : v.id
         ? await api.patch(`/ai-agent/knowledge/${v.id}`, { title: v.title, content: v.content })
         : await api.post("/ai-agent/knowledge", { kind: v.kind, title: v.title, content: v.content, url: v.url });
       onSaved(data, !v.id);
@@ -417,7 +472,7 @@ function SourceEditor({ value, onClose, onSaved }: {
     <div className="fixed inset-0 z-50 bg-black/30 flex items-end sm:items-center justify-center p-0 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-gray-900">{v.id ? "Editar" : "Adicionar"} · {info.label}</h3>
+          <h3 className="text-base font-bold text-gray-900">{v.gapId ? "Ensinar resposta" : `${v.id ? "Editar" : "Adicionar"} · ${info.label}`}</h3>
           <button onClick={onClose} disabled={busy} className="p-2 -mr-2 rounded-full hover:bg-gray-100 text-gray-500" aria-label="Fechar"><X className="w-5 h-5" /></button>
         </div>
         {isWeb ? (
@@ -450,11 +505,12 @@ function SourceEditor({ value, onClose, onSaved }: {
             </label>
           </>
         )}
+        {v.gapId && <p className="text-xs text-gray-500">Ajuste a pergunta se quiser deixar mais geral. A resposta entra na base como Pergunta e resposta.</p>}
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2">
           <button onClick={onClose} disabled={busy} className="px-4 py-2 rounded-full text-sm text-gray-600 hover:bg-gray-100">Cancelar</button>
           <button onClick={submit} disabled={!canSave || busy} className="px-4 py-2 rounded-full bg-brand-600 text-white text-sm font-semibold disabled:opacity-40 inline-flex items-center gap-2">
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />}{busy && isWeb ? "Lendo…" : v.id ? "Salvar" : "Adicionar"}
+            {busy && <Loader2 className="w-4 h-4 animate-spin" />}{busy && isWeb ? "Lendo…" : v.gapId ? "Ensinar" : v.id ? "Salvar" : "Adicionar"}
           </button>
         </div>
       </div>
@@ -462,13 +518,13 @@ function SourceEditor({ value, onClose, onSaved }: {
   );
 }
 
-function TestChat({ config, onSpent }: { config: Config; onSpent: (u: Usage) => void }) {
+function TestChat({ config, onSpent, onGap }: { config: Config; onSpent: (u: Usage) => void; onGap: (g: Gap) => void }) {
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const [model, setModel] = useState<Model>(config.model);
   useEffect(() => { setModel(config.model); }, [config.model]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [handoff, setHandoff] = useState(false);
+  const [handoff, setHandoff] = useState<"" | "team" | "unknown">("");
   const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs, busy]);
@@ -491,7 +547,8 @@ function TestChat({ config, onSpent }: { config: Config; onSpent: (u: Usage) => 
         const last = i === bubbles.length - 1;
         setMsgs((m) => [...m, { from: "agent", text: bubbles[i], usage: last ? data.usage : undefined }]);
       }
-      setHandoff(!!data.handoff);
+      setHandoff(data.unknown ? "unknown" : data.handoff ? "team" : "");
+      if (data.gap) onGap(data.gap);
       if (data.usage) onSpent(data.usage);
     } catch (e) {
       setError(errMsg(e, "A IA não respondeu."));
@@ -500,7 +557,7 @@ function TestChat({ config, onSpent }: { config: Config; onSpent: (u: Usage) => 
     }
   };
 
-  const reset = () => { setMsgs([]); setHandoff(false); setError(""); };
+  const reset = () => { setMsgs([]); setHandoff(""); setError(""); };
   const spent = msgs.reduce((a, m) => a + (m.usage?.costUsd ?? 0), 0);
 
   return (
@@ -544,7 +601,10 @@ function TestChat({ config, onSpent }: { config: Config; onSpent: (u: Usage) => 
         )}
         {handoff && !busy && (
           <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mx-auto max-w-[300px]">
-            <UserRound className="w-4 h-4 shrink-0" />Aqui a IA chamaria alguém da equipe.
+            <UserRound className="w-4 h-4 shrink-0" />
+            {handoff === "unknown"
+              ? <span>A IA não soube responder e chamaria a equipe. A pergunta foi para <b>A IA não soube responder</b>.</span>
+              : "Aqui a IA chamaria alguém da equipe."}
           </div>
         )}
         {error && <p className="text-xs text-red-600 text-center">{error}</p>}

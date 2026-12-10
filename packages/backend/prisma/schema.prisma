@@ -963,3 +963,18 @@ model AiConversation {
 
   @@index([tenantId, active])
 }
+
+// Pergunta que a IA não soube responder: a equipe ensina a resposta (vira Pergunta e resposta na base)
+model AiGap {
+  id             String    @id @default(cuid())
+  tenantId       String
+  conversationId String?
+  contactName    String?
+  question       String
+  status         String    @default("OPEN") // OPEN | DISMISSED | TAUGHT
+  knowledgeId    String?
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+
+  @@index([tenantId, status, createdAt])
+}

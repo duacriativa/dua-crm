@@ -472,6 +472,21 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       `CREATE INDEX IF NOT EXISTS "AiConversation_tenantId_active_idx" ON "AiConversation"("tenantId", "active")`,
       `REVOKE ALL ON TABLE "AiConversation" FROM anon, authenticated`,
       `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "AiConversation" TO postgres`,
+      `CREATE TABLE IF NOT EXISTS "AiGap" (
+        "id" TEXT NOT NULL,
+        "tenantId" TEXT NOT NULL,
+        "conversationId" TEXT,
+        "contactName" TEXT,
+        "question" TEXT NOT NULL,
+        "status" TEXT NOT NULL DEFAULT 'OPEN',
+        "knowledgeId" TEXT,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "resolvedAt" TIMESTAMP(3),
+        CONSTRAINT "AiGap_pkey" PRIMARY KEY ("id")
+      )`,
+      `CREATE INDEX IF NOT EXISTS "AiGap_tenantId_status_createdAt_idx" ON "AiGap"("tenantId", "status", "createdAt")`,
+      `REVOKE ALL ON TABLE "AiGap" FROM anon, authenticated`,
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "AiGap" TO postgres`,
     ];
     for (const sql of statements) {
       try {

@@ -8,6 +8,7 @@ import {
   AI_SENDER, buildAgentSystem, buildTranscript, loadAgentConfig, loadKnowledgeText, parseAgentReply, typingDelayMs,
 } from './agent-context';
 import { callAgent, recordUsage } from './agent-llm';
+import { recordGap } from './gaps';
 
 /** Espera o cliente terminar de mandar (várias mensagens seguidas viram uma resposta só). */
 const DEBOUNCE_MS = 8_000;
@@ -174,7 +175,7 @@ export class AiAutoReplyService implements OnModuleDestroy {
       prompt: `Conversa até agora:${profile}\n${transcript}\n\nEscreva a próxima resposta de ${config.name}. Responda só com o texto dos balões.`,
     });
     await recordUsage(this.prisma, conv.tenantId, 'reply', usage);
-    const { bubbles, handoff } = parseAgentReply(text);
+    const { bubbles, handoff, unknown } = parseAgentReply(text);
 
     for (const bubble of bubbles) {
       await new Promise((r) => setTimeout(r, typingDelayMs(bubble)));
@@ -187,7 +188,15 @@ export class AiAutoReplyService implements OnModuleDestroy {
       where: { conversationId },
       data: { replies: { increment: 1 }, lastReplyAt: new Date() },
     });
-    if (handoff) await this.stop(conversationId, 'handoff', undefined, transcript + bubbles.map((b) => `\n${config.name}: ${b}`).join(''));
+    if (unknown) {
+      const lastClient = [...recent].reverse().find((m) => m.direction === 'INBOUND');
+      await recordGap(this.prisma, conv.tenantId, transcript, {
+        conversationId, contactName: conv.contact.name, lastClientMessage: lastClient?.content || lastClient?.transcription || '',
+      });
+    }
+    if (handoff) {
+      await this.stop(conversationId, 'handoff', unknown ? 'unknown' : undefined, transcript + bubbles.map((b) => `\n${config.name}: ${b}`).join(''));
+    }
   }
 
   private async send(
@@ -226,7 +235,10 @@ export class AiAutoReplyService implements OnModuleDestroy {
     let note: string;
     if (reason === 'handoff') {
       const summary = transcript ? await this.summarize(conv.tenantId, transcript) : '';
-      note = `🤖 A IA chamou a equipe e saiu da conversa.${summary ? `\n\n${summary}` : ''}`;
+      const why = detail === 'unknown'
+        ? ' Ela não soube responder: a pergunta foi para "A IA não soube responder" no Agente de IA, onde dá para ensinar a resposta.'
+        : '';
+      note = `🤖 A IA chamou a equipe e saiu da conversa.${why}${summary ? `\n\n${summary}` : ''}`;
     } else if (reason === 'limit') {
       note = `🤖 A IA respondeu ${MAX_REPLIES} vezes nesta conversa e parou. Alguém da equipe assume daqui.`;
     } else {

@@ -59,4 +59,16 @@ export class AiAgentController {
   setConversation(@Request() req: any, @Param('id') id: string, @Body() body: any) {
     return this.auto.setActive(req.user.tenantId, id, !!body?.active);
   }
+
+  /** A IA não soube responder: dispensar ou ensinar a resposta. */
+  @Post('gaps/:id/dismiss')
+  dismissGap(@Request() req: any, @Param('id') id: string) {
+    return this.agent.dismissGap(req.user.tenantId, id);
+  }
+
+  @Post('gaps/:id/teach')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  teachGap(@Request() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.agent.teachGap(req.user.tenantId, id, body ?? {});
+  }
 }
