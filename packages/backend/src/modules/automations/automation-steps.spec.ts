@@ -207,3 +207,20 @@ test('passo "Já sabemos o nome?" e captureName passam na validação', () => {
   assert.equal((steps[0] as any).onUnknown, 'espera');
   assert.equal((steps[2] as any).captureName, true);
 });
+
+test('nome não confirmado no começo da frase leva a vírgula junto', () => {
+  const vars = { nome: '', primeiro_nome: '' };
+  assert.equal(
+    fillVars('{{primeiro_nome}}, se preferir pular as perguntas, me fala que já te mando o link 😉', vars),
+    'Se preferir pular as perguntas, me fala que já te mando o link 😉',
+  );
+  assert.equal(fillVars('Oi! {{primeiro_nome}}, tudo bem?', vars), 'Oi! Tudo bem?');
+  assert.equal(fillVars('Linha 1\n{{primeiro_nome}}: qual é o @?', vars), 'Linha 1\nQual é o @?');
+  // Com nome, nada muda
+  assert.equal(fillVars('{{primeiro_nome}}, se preferir', { nome: 'Ana', primeiro_nome: 'Ana' }), 'Ana, se preferir');
+});
+
+test('bot grande (79 passos, como o de produção) passa na validação', () => {
+  const steps = Array.from({ length: 79 }, (_, i) => ({ id: `p${i}`, type: 'wait', seconds: 1 }));
+  assert.equal(sanitizeSteps(steps as any).length, 79);
+});
