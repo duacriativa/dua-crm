@@ -1,9 +1,9 @@
 export const PLAN_STATUS: Record<string, { label: string; cls: string }> = {
   AWAITING_PAYMENT: { label: "Aguardando pagamento", cls: "bg-amber-500/15 text-amber-500 border-amber-500/30" },
-  PAID: { label: "Pago", cls: "bg-sky-500/15 text-sky-400 border-sky-500/30" },
+  PAID: { label: "Pago", cls: "bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30" },
   IN_PRODUCTION: { label: "Em produção", cls: "bg-primary/15 text-primary border-primary/30" },
-  IN_REVIEW: { label: "Em revisão", cls: "bg-violet-500/15 text-violet-400 border-violet-500/30" },
-  DELIVERED: { label: "Entregue", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" },
+  IN_REVIEW: { label: "Em revisão", cls: "bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/30" },
+  DELIVERED: { label: "Entregue", cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" },
   CANCELED: { label: "Cancelado", cls: "bg-muted text-muted-foreground border-border" },
 };
 

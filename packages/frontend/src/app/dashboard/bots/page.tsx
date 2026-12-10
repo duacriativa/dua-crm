@@ -168,25 +168,25 @@ export default function BotsPage() {
                   <span className="text-[11px] text-red-600">{bot.stats.failed} com falha</span>
                 )}
               </div>
-              {bot.description && <p className="text-xs text-gray-400 mt-0.5">{bot.description}</p>}
+              {bot.description && <p className="text-xs text-muted-foreground mt-0.5">{bot.description}</p>}
               <div className="flex items-center gap-1.5 mt-2">
-                <Zap className="w-3 h-3 text-gray-400" />
-                <span className="text-xs text-gray-400">{bot.triggerLabel}</span>
+                <Zap className="w-3 h-3 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground">{bot.triggerLabel}</span>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-6 shrink-0">
             <div className="text-center">
-              <p className="text-xs text-gray-400 mb-0.5">Sessões</p>
+              <p className="text-xs text-muted-foreground mb-0.5">Sessões</p>
               <p className="text-sm font-bold text-gray-800">{bot.stats.sessions}</p>
             </div>
             <div className="text-center">
-              <p className="text-xs text-gray-400 mb-0.5" title="Contatos que responderam durante o bot">Resposta</p>
+              <p className="text-xs text-muted-foreground mb-0.5" title="Contatos que responderam durante o bot">Resposta</p>
               <p className="text-sm font-bold text-gray-800">{convRate}%</p>
             </div>
             <div className="text-center">
-              <p className="text-xs text-gray-400 mb-0.5">Enviados</p>
+              <p className="text-xs text-muted-foreground mb-0.5">Enviados</p>
               <p className="text-sm font-bold text-gray-800">{bot.stats.sent}</p>
             </div>
 
@@ -244,7 +244,7 @@ export default function BotsPage() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-xl font-bold text-gray-900">Bots & Automações</h1>
-            <p className="text-sm text-gray-400 mt-0.5">Fluxos automáticos de atendimento e vendas</p>
+            <p className="text-sm text-muted-foreground mt-0.5">Fluxos automáticos de atendimento e vendas</p>
           </div>
           <button
             onClick={() => setShowNew(true)}
@@ -265,7 +265,7 @@ export default function BotsPage() {
             <div key={stat.label} className="bg-white rounded-2xl p-4 border border-gray-100 flex items-center gap-4">
               <div className={`p-2.5 rounded-xl ${stat.color}`}>{stat.icon}</div>
               <div>
-                <p className="text-xs text-gray-400">{stat.label}</p>
+                <p className="text-xs text-muted-foreground">{stat.label}</p>
                 <p className="text-xl font-bold text-gray-900">{stat.value}</p>
               </div>
             </div>
@@ -278,7 +278,7 @@ export default function BotsPage() {
         </div>
 
         {!loading && activeBots.length === 0 && inactiveBots.length > 0 && (
-          <p className="text-sm text-gray-400 py-6 text-center">Nenhum bot ativo no momento</p>
+          <p className="text-sm text-muted-foreground py-6 text-center">Nenhum bot ativo no momento</p>
         )}
 
         {/* Automações inativas */}
@@ -305,7 +305,7 @@ export default function BotsPage() {
                     >
                       <ChevronLeft className="w-4 h-4" /> Anterior
                     </button>
-                    <span className="text-xs text-gray-400">Página {page + 1} de {inactivePages}</span>
+                    <span className="text-xs text-muted-foreground">Página {page + 1} de {inactivePages}</span>
                     <button
                       disabled={page >= inactivePages - 1}
                       onClick={() => setInactivePage(page + 1)}
@@ -322,11 +322,11 @@ export default function BotsPage() {
 
         {error && <p className="text-sm text-red-600 mb-3">{error}</p>}
         {loading && (
-          <div className="flex justify-center py-20 text-gray-400"><Loader2 className="w-5 h-5 animate-spin" /></div>
+          <div className="flex justify-center py-20 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" /></div>
         )}
 
         {!loading && bots.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-20 text-gray-400">
+          <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
             <Bot className="w-10 h-10 mb-3 opacity-30" />
             <p className="text-sm font-medium">Nenhum bot criado ainda</p>
             <p className="text-xs mt-1 opacity-70">Crie seu primeiro fluxo automático</p>
@@ -350,10 +350,10 @@ export default function BotsPage() {
             <div className="flex items-center justify-between mb-6">
               <div>
                 <h2 className="text-lg font-bold text-gray-900">Criar Bot</h2>
-                <p className="text-sm text-gray-400">Escolha um modelo para começar (o bot nasce pausado)</p>
+                <p className="text-sm text-muted-foreground">Escolha um modelo para começar (o bot nasce pausado)</p>
               </div>
               <button onClick={() => setShowNew(false)} className="p-2 rounded-xl hover:bg-gray-100">
-                <X className="w-4 h-4 text-gray-400" />
+                <X className="w-4 h-4 text-muted-foreground" />
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -368,11 +368,11 @@ export default function BotsPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-gray-800">{tpl.name}</p>
                     <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">{tpl.description}</p>
-                    {!tpl.ready && <p className="text-[11px] text-gray-400 mt-1">Em breve</p>}
+                    {!tpl.ready && <p className="text-[11px] text-muted-foreground mt-1">Em breve</p>}
                   </div>
                   {tpl.ready && (creating
-                    ? <Loader2 className="w-4 h-4 text-gray-400 animate-spin shrink-0 mt-0.5" />
-                    : <ArrowRight className="w-4 h-4 text-gray-300 group-hover:text-gray-600 transition-colors shrink-0 mt-0.5" />)}
+                    ? <Loader2 className="w-4 h-4 text-muted-foreground animate-spin shrink-0 mt-0.5" />
+                    : <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-gray-600 transition-colors shrink-0 mt-0.5" />)}
                 </button>
               ))}
             </div>

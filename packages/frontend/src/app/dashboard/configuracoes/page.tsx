@@ -6,8 +6,9 @@ import {
   User, Palette, RefreshCw, CreditCard, Smartphone, Bell,
   Zap, Puzzle, FileText, Plus, Trash2, Save, Check,
   ChevronRight, Globe, Building2, Phone, Hash,
-  MapPin, Mail, AlertCircle, Upload, MessageCircle, CalendarClock,
+  MapPin, Mail, AlertCircle, Upload, MessageCircle, CalendarClock, Sun, Moon,
 } from "lucide-react";
+import { aplicarTema, temaAtual, TEMA_EVENTO, type TemaId } from "@/lib/tema";
 import { useRouter } from "next/navigation";
 import { TemplatesManager } from "@/components/whatsapp/templates";
 import { BookingSettings, GoogleCalendarCard, startGoogleConnect } from "@/components/scheduling/booking-settings";
@@ -107,168 +108,20 @@ function TabPerfil() {
   );
 }
 
-/* ── Definição dos temas ── */
-const THEMES = [
-  {
-    id: "padrao", label: "Padrão", desc: "Escuro com vermelho vibrante", type: "dark",
-    colors: ["#1a1a2e","#e11d48","#a855f7"],
-    vars: { background:"240 14% 6%", card:"240 12% 9%", primary:"263 85% 65%", primaryGlow:"280 90% 72%", border:"240 8% 16%", muted:"240 8% 14%", sidebar:"240 14% 5%" },
-  },
-  {
-    id: "midnight", label: "Midnight", desc: "Ultra escuro com azul profundo", type: "dark",
-    colors: ["#0a0a1a","#1d4ed8","#60a5fa"],
-    vars: { background:"230 25% 4%", card:"230 20% 7%", primary:"217 91% 60%", primaryGlow:"213 94% 68%", border:"230 15% 14%", muted:"230 15% 11%", sidebar:"230 25% 3%" },
-  },
-  {
-    id: "amoled", label: "AMOLED", desc: "Preto puro com rosa", type: "dark",
-    colors: ["#000000","#000000","#ec4899"],
-    vars: { background:"0 0% 0%", card:"0 0% 4%", primary:"330 81% 60%", primaryGlow:"336 84% 68%", border:"0 0% 10%", muted:"0 0% 8%", sidebar:"0 0% 0%" },
-  },
-  {
-    id: "blackblue", label: "Black & Blue", desc: "Preto puro com azul elétrico", type: "dark",
-    colors: ["#000000","#1e40af","#60a5fa"],
-    vars: { background:"0 0% 0%", card:"0 0% 5%", primary:"213 94% 68%", primaryGlow:"210 100% 74%", border:"0 0% 12%", muted:"0 0% 9%", sidebar:"0 0% 0%" },
-  },
-  {
-    id: "blackgreen", label: "Black & Green", desc: "Preto puro com verde neon", type: "dark",
-    colors: ["#000000","#15803d","#4ade80"],
-    vars: { background:"0 0% 0%", card:"0 0% 5%", primary:"142 71% 45%", primaryGlow:"142 76% 55%", border:"0 0% 12%", muted:"0 0% 9%", sidebar:"0 0% 0%" },
-  },
-  {
-    id: "blackpurple", label: "Black & Purple", desc: "Preto puro com roxo vibrante", type: "dark",
-    colors: ["#000000","#7c3aed","#a78bfa"],
-    vars: { background:"0 0% 0%", card:"0 0% 5%", primary:"258 90% 66%", primaryGlow:"262 83% 74%", border:"0 0% 12%", muted:"0 0% 9%", sidebar:"0 0% 0%" },
-  },
-  {
-    id: "emerald", label: "Emerald", desc: "Escuro com verde esmeralda", type: "dark",
-    colors: ["#0a1628","#065f46","#34d399"],
-    vars: { background:"215 50% 9%", card:"215 45% 12%", primary:"160 84% 39%", primaryGlow:"158 64% 52%", border:"215 30% 18%", muted:"215 30% 14%", sidebar:"215 50% 7%" },
-  },
-  {
-    id: "ocean", label: "Ocean", desc: "Escuro com ciano oceano", type: "dark",
-    colors: ["#0c1a2e","#0891b2","#22d3ee"],
-    vars: { background:"215 55% 8%", card:"215 50% 11%", primary:"189 94% 43%", primaryGlow:"187 96% 54%", border:"215 30% 17%", muted:"215 30% 13%", sidebar:"215 55% 6%" },
-  },
-  {
-    id: "purplerain", label: "Purple Rain", desc: "Escuro com roxo intenso", type: "dark",
-    colors: ["#1a0533","#7c3aed","#c084fc"],
-    vars: { background:"272 60% 7%", card:"272 55% 10%", primary:"270 91% 65%", primaryGlow:"272 96% 74%", border:"272 35% 17%", muted:"272 35% 13%", sidebar:"272 60% 5%" },
-  },
-  {
-    id: "monochrome", label: "Monocromático", desc: "Preto e branco, claro", type: "light",
-    colors: ["#ffffff","#f4f4f5","#18181b"],
-    vars: { background:"0 0% 98%", card:"0 0% 100%", primary:"0 0% 9%", primaryGlow:"0 0% 20%", border:"0 0% 89%", muted:"0 0% 94%", sidebar:"0 0% 96%" },
-  },
-  {
-    id: "rosaclaro", label: "Rosa Claro", desc: "Claro com rosa vibrante", type: "light",
-    colors: ["#fff1f2","#f43f5e","#fda4af"],
-    vars: { background:"350 100% 97%", card:"0 0% 100%", primary:"347 77% 50%", primaryGlow:"345 83% 62%", border:"350 30% 88%", muted:"350 20% 94%", sidebar:"350 50% 96%" },
-  },
-  {
-    id: "azulclaro", label: "Azul Claro", desc: "Claro com azul suave", type: "light",
-    colors: ["#eff6ff","#3b82f6","#93c5fd"],
-    vars: { background:"214 100% 97%", card:"0 0% 100%", primary:"217 91% 60%", primaryGlow:"213 94% 68%", border:"214 30% 88%", muted:"214 50% 93%", sidebar:"214 60% 95%" },
-  },
-  {
-    id: "custom-dark", label: "Personalizado", desc: "Escolha sua cor — escuro", type: "dark",
-    colors: ["#1a1a2e","#8B5CF6","#a78bfa"],
-    vars: { background:"240 14% 6%", card:"240 12% 9%", primary:"263 85% 65%", primaryGlow:"280 90% 72%", border:"240 8% 16%", muted:"240 8% 14%", sidebar:"240 14% 5%" },
-  },
-  {
-    id: "custom-light", label: "Personalizado", desc: "Escolha sua cor — claro", type: "light",
-    colors: ["#ffffff","#8B5CF6","#a78bfa"],
-    vars: { background:"0 0% 98%", card:"0 0% 100%", primary:"263 85% 65%", primaryGlow:"280 90% 72%", border:"0 0% 89%", muted:"0 0% 94%", sidebar:"0 0% 96%" },
-  },
-];
-
-function applyTheme(theme: typeof THEMES[0]) {
-  const root = document.documentElement;
-  const v = theme.vars;
-  const isDark = theme.type === "dark";
-
-  root.style.setProperty("--background", v.background);
-  root.style.setProperty("--foreground", isDark ? "0 0% 98%" : "240 10% 4%");
-  root.style.setProperty("--card", v.card);
-  root.style.setProperty("--card-foreground", isDark ? "0 0% 98%" : "240 10% 4%");
-  root.style.setProperty("--popover", v.card);
-  root.style.setProperty("--popover-foreground", isDark ? "0 0% 98%" : "240 10% 4%");
-  root.style.setProperty("--primary", v.primary);
-  root.style.setProperty("--primary-glow", v.primaryGlow);
-  root.style.setProperty("--primary-foreground", isDark ? "0 0% 100%" : "0 0% 100%");
-  root.style.setProperty("--muted", v.muted);
-  root.style.setProperty("--muted-foreground", isDark ? "240 5% 60%" : "240 4% 46%");
-  root.style.setProperty("--border", v.border);
-  root.style.setProperty("--input", v.border);
-  root.style.setProperty("--ring", v.primary);
-  root.style.setProperty("--sidebar-background", v.sidebar);
-  root.style.setProperty("--sidebar-foreground", isDark ? "240 5% 75%" : "240 10% 20%");
-  root.style.setProperty("--sidebar-primary", v.primary);
-  root.style.setProperty("--sidebar-border", v.muted);
-  root.style.setProperty("--sidebar-accent", isDark ? "240 10% 12%" : "240 5% 92%");
-  root.style.setProperty("--sidebar-accent-foreground", isDark ? "0 0% 98%" : "240 10% 10%");
-  root.style.setProperty("--accent", isDark ? "263 70% 22%" : "214 32% 91%");
-  root.style.setProperty("--accent-foreground", isDark ? "0 0% 98%" : "240 10% 4%");
-  root.style.setProperty("--secondary", isDark ? "240 10% 14%" : "214 32% 91%");
-  root.style.setProperty("--secondary-foreground", isDark ? "0 0% 98%" : "240 10% 4%");
-  root.style.setProperty("--gradient-primary", `linear-gradient(135deg, hsl(${v.primary}), hsl(${v.primaryGlow}))`);
-  root.style.setProperty("--gradient-card", isDark
-    ? `linear-gradient(180deg, hsl(${v.card}), hsl(${v.background}))`
-    : `linear-gradient(180deg, hsl(0 0% 100%), hsl(${v.muted}))`);
-
-  localStorage.setItem("dua-crm-theme", theme.id);
-}
-
 /* ── APARÊNCIA ── */
 function TabAparencia() {
-  const [activeTheme, setActiveTheme] = useState(() => {
-    if (typeof window !== "undefined") return localStorage.getItem("dua-crm-theme") ?? "padrao";
-    return "padrao";
-  });
+  const [tema, setTema] = useState<TemaId>("claro");
   const [fontSize, setFontSize] = useState(() => {
     if (typeof window !== "undefined") return localStorage.getItem("dua-crm-fontsize") ?? "normal";
     return "normal";
   });
-  const [customDarkColor, setCustomDarkColor] = useState(
-    () => typeof window !== "undefined" ? (localStorage.getItem("dua-crm-custom-dark") ?? "#8B5CF6") : "#8B5CF6"
-  );
-  const [customLightColor, setCustomLightColor] = useState(
-    () => typeof window !== "undefined" ? (localStorage.getItem("dua-crm-custom-light") ?? "#8B5CF6") : "#8B5CF6"
-  );
 
-  // Converte hex para HSL string
-  const hexToHsl = (hex: string): string => {
-    const r = parseInt(hex.slice(1,3),16)/255;
-    const g = parseInt(hex.slice(3,5),16)/255;
-    const b = parseInt(hex.slice(5,7),16)/255;
-    const max = Math.max(r,g,b), min = Math.min(r,g,b);
-    let h=0,s=0,l=(max+min)/2;
-    if(max!==min){const d=max-min;s=l>0.5?d/(2-max-min):d/(max+min);
-      switch(max){case r:h=((g-b)/d+(g<b?6:0))/6;break;case g:h=((b-r)/d+2)/6;break;case b:h=((r-g)/d+4)/6;break;}}
-    return `${Math.round(h*360)} ${Math.round(s*100)}% ${Math.round(l*100)}%`;
-  };
-
-  const applyCustomColor = (hex: string, isDark: boolean) => {
-    const hsl = hexToHsl(hex);
-    const themeId = isDark ? "custom-dark" : "custom-light";
-    const baseTheme = THEMES.find(t => t.id === themeId)!;
-    const glowH = parseInt(hsl.split(" ")[0]) + 15;
-    const glowHsl = `${glowH % 360} ${hsl.split(" ")[1]} ${parseInt(hsl.split(" ")[2])+8}%`;
-    const customTheme = { ...baseTheme, vars: { ...baseTheme.vars, primary: hsl, primaryGlow: glowHsl } };
-    applyTheme(customTheme as any);
-    localStorage.setItem(isDark ? "dua-crm-custom-dark" : "dua-crm-custom-light", hex);
-    setActiveTheme(themeId);
-  };
-
-  const selectTheme = (theme: typeof THEMES[0]) => {
-    if (theme.id === "custom-dark" || theme.id === "custom-light") {
-      const isDark = theme.id === "custom-dark";
-      const hex = isDark ? customDarkColor : customLightColor;
-      applyCustomColor(hex, isDark);
-    } else {
-      setActiveTheme(theme.id);
-      applyTheme(theme);
-    }
-  };
+  useEffect(() => {
+    setTema(temaAtual());
+    const on = (e: Event) => setTema((e as CustomEvent).detail);
+    window.addEventListener(TEMA_EVENTO, on);
+    return () => window.removeEventListener(TEMA_EVENTO, on);
+  }, []);
 
   const selectFontSize = (size: string, px: number) => {
     setFontSize(size);
@@ -276,113 +129,50 @@ function TabAparencia() {
     localStorage.setItem("dua-crm-fontsize", size);
   };
 
-  const darkThemes = THEMES.filter(t => t.type === "dark");
-  const lightThemes = THEMES.filter(t => t.type === "light");
+  const opcoes: { id: TemaId; label: string; desc: string; icon: typeof Sun; amostra: string[] }[] = [
+    { id: "claro",  label: "Claro",  desc: "Fundo claro, o padrão do painel", icon: Sun,  amostra: ["#F7F7F4", "#FFFFFF", "#7C3AED"] },
+    { id: "escuro", label: "Escuro", desc: "Fundo escuro, para usar à noite", icon: Moon, amostra: ["#0E0E13", "#16161D", "#8B5CF6"] },
+  ];
 
   return (
     <div className="max-w-3xl space-y-6">
-      {/* Temas escuros */}
       <div>
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5 mb-3">
-          🌙 Temas escuros
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-          {darkThemes.map(theme => {
-            const isCustom = theme.id === "custom-dark";
-            const isActive = activeTheme === theme.id;
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Tema</p>
+        <div className="grid grid-cols-2 gap-3">
+          {opcoes.map(o => {
+            const ativo = tema === o.id;
             return (
-              <div key={theme.id} className={`surface-card p-4 text-left hover:border-primary/50 transition-all relative cursor-pointer ${isActive ? "border-primary ring-1 ring-primary/40" : ""}`}
-                onClick={() => selectTheme(theme)}>
-                {isActive && (
-                  <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-primary flex items-center justify-center">
-                    <Check className="w-3 h-3 text-white" />
-                  </div>
+              <button key={o.id} onClick={() => aplicarTema(o.id)}
+                className={`surface-card p-4 text-left transition-colors relative ${ativo ? "border-primary ring-1 ring-primary/40" : "hover:border-primary/50"}`}>
+                {ativo && (
+                  <span className="absolute top-3 right-3 w-5 h-5 rounded-full bg-primary flex items-center justify-center">
+                    <Check className="w-3 h-3 text-primary-foreground" />
+                  </span>
                 )}
-                {isCustom ? (
-                  <div className="mb-2">
-                    <div className="w-full h-5 rounded-lg mb-1.5" style={{ background: "linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)" }} />
-                    <div className="flex items-center gap-2">
-                      <div className="w-5 h-5 rounded-full border border-white/20 shrink-0" style={{ backgroundColor: customDarkColor }} />
-                      <input type="color" value={customDarkColor}
-                        onChange={e => { setCustomDarkColor(e.target.value); applyCustomColor(e.target.value, true); }}
-                        onClick={e => e.stopPropagation()}
-                        className="w-full h-5 opacity-0 absolute cursor-pointer" />
-                      <span className="text-[9px] text-muted-foreground font-mono">{customDarkColor}</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex gap-1 mb-2">
-                    {theme.colors.map((col, i) => (
-                      <div key={i} className="w-5 h-5 rounded-full border border-white/10" style={{ backgroundColor: col }} />
-                    ))}
-                  </div>
-                )}
-                <p className="text-xs font-semibold text-foreground">{theme.label}</p>
-                <p className="text-[10px] text-muted-foreground mt-0.5 leading-tight">{theme.desc}</p>
-              </div>
+                <div className="flex gap-1 mb-3">
+                  {o.amostra.map((c, i) => <span key={i} className="w-5 h-5 rounded-full border border-border" style={{ backgroundColor: c }} />)}
+                </div>
+                <p className="text-sm font-semibold text-foreground flex items-center gap-2"><o.icon className="w-4 h-4 text-muted-foreground" />{o.label}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{o.desc}</p>
+              </button>
             );
           })}
         </div>
-      </div>
-
-      {/* Temas claros */}
-      <div>
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5 mb-3">
-          ☀️ Temas claros
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          {lightThemes.map(theme => {
-            const isCustom = theme.id === "custom-light";
-            const isActive = activeTheme === theme.id;
-            return (
-              <div key={theme.id} className={`surface-card p-4 text-left hover:border-primary/50 transition-all relative cursor-pointer ${isActive ? "border-primary ring-1 ring-primary/40" : ""}`}
-                onClick={() => selectTheme(theme)}>
-                {isActive && (
-                  <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-primary flex items-center justify-center">
-                    <Check className="w-3 h-3 text-white" />
-                  </div>
-                )}
-                {isCustom ? (
-                  <div className="mb-2">
-                    <div className="w-full h-5 rounded-lg mb-1.5" style={{ background: "linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)" }} />
-                    <div className="flex items-center gap-2 relative">
-                      <div className="w-5 h-5 rounded-full border border-black/20 shrink-0" style={{ backgroundColor: customLightColor }} />
-                      <input type="color" value={customLightColor}
-                        onChange={e => { setCustomLightColor(e.target.value); applyCustomColor(e.target.value, false); }}
-                        onClick={e => e.stopPropagation()}
-                        className="absolute inset-0 opacity-0 cursor-pointer w-full" />
-                      <span className="text-[9px] text-muted-foreground font-mono">{customLightColor}</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex gap-1 mb-2">
-                    {theme.colors.map((col, i) => (
-                      <div key={i} className="w-5 h-5 rounded-full border border-black/10" style={{ backgroundColor: col }} />
-                    ))}
-                  </div>
-                )}
-                <p className="text-xs font-semibold text-foreground">{theme.label}</p>
-                <p className="text-[10px] text-muted-foreground mt-0.5 leading-tight">{theme.desc}</p>
-              </div>
-            );
-          })}
-        </div>
+        <p className="text-xs text-muted-foreground mt-2">Fica salvo neste navegador. Também dá para trocar pelo menu do seu nome, no topo.</p>
       </div>
 
       {/* Tamanho da fonte */}
       <div>
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5 mb-3">
-          T Tamanho da fonte
-        </p>
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Tamanho da fonte</p>
         <p className="text-xs text-muted-foreground mb-3">Reduza o tamanho das fontes do sistema, incluindo menu e textos gerais.</p>
         <div className="grid grid-cols-3 gap-3">
           {[
             { key: "normal", label: "Aa — Normal", sub: "Tamanho padrão (16px)", px: 16 },
-            { key: "reduzido", label: "Aa — Reduzido", sub: "1px menor (14px)", px: 14 },
-            { key: "compacto", label: "Aa — Compacto", sub: "2px menor (13px)", px: 13 },
+            { key: "reduzido", label: "Aa — Reduzido", sub: "Menor (14px)", px: 14 },
+            { key: "compacto", label: "Aa — Compacto", sub: "Mais compacto (13px)", px: 13 },
           ].map(opt => (
             <button key={opt.key} onClick={() => selectFontSize(opt.key, opt.px)}
-              className={`surface-card p-4 text-left hover:border-primary/50 transition-all ${fontSize === opt.key ? "border-primary ring-1 ring-primary/40" : ""}`}>
+              className={`surface-card p-4 text-left hover:border-primary/50 transition-colors ${fontSize === opt.key ? "border-primary ring-1 ring-primary/40" : ""}`}>
               <p className="text-sm font-semibold text-foreground">{opt.label}</p>
               <p className="text-xs text-muted-foreground mt-0.5">{opt.sub}</p>
             </button>
@@ -390,13 +180,9 @@ function TabAparencia() {
         </div>
       </div>
 
-      {/* Restaurar */}
-      <button onClick={() => {
-        const def = THEMES[0];
-        selectTheme(def);
-        selectFontSize("normal", 16);
-      }} className="flex items-center gap-2 px-4 py-2 text-sm text-muted-foreground border border-border rounded-xl hover:bg-muted/50 transition-colors">
-        🔄 Restaurar tema padrão
+      <button onClick={() => { aplicarTema("claro"); selectFontSize("normal", 16); }}
+        className="flex items-center gap-2 px-4 py-2 text-sm text-muted-foreground border border-border rounded-xl hover:bg-muted/50 transition-colors">
+        <RefreshCw className="w-4 h-4" /> Restaurar padrão
       </button>
     </div>
   );
@@ -639,8 +425,8 @@ function TabIntegracoes() {
               </div>
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                 waStatus === "connected"
-                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                  : waStatus === "checking" ? "bg-muted text-muted-foreground" : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                  : waStatus === "checking" ? "bg-muted text-muted-foreground" : "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30"
               }`}>
                 {waStatus === "connected" ? "Conectado" : waStatus === "checking" ? "Verificando..." : "Desconectado"}
               </span>
@@ -667,7 +453,7 @@ function TabIntegracoes() {
                   <p className="text-xs text-muted-foreground mt-0.5">Cobranças e pagamentos automáticos</p>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-500/15 text-emerald-400 border-emerald-500/30">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30">
                 Conectado
               </span>
             </div>
@@ -694,8 +480,8 @@ function TabIntegracoes() {
               </div>
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                 kommoStats && kommoStats.total > 0
-                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                  : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                  : "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30"
               }`}>
                 {kommoStats && kommoStats.total > 0 ? "Ativo" : "Aguardando setup"}
               </span>
@@ -709,25 +495,25 @@ function TabIntegracoes() {
                     <p className="text-[10px] text-muted-foreground">Total</p>
                   </div>
                   <div className="bg-muted/30 rounded-xl p-3 text-center">
-                    <p className="text-lg font-bold text-blue-400">{kommoStats.entrada}</p>
+                    <p className="text-lg font-bold text-blue-600 dark:text-blue-400">{kommoStats.entrada}</p>
                     <p className="text-[10px] text-muted-foreground">Entrada</p>
                   </div>
                   <div className="bg-muted/30 rounded-xl p-3 text-center">
-                    <p className="text-lg font-bold text-yellow-400">{kommoStats.qualificados}</p>
+                    <p className="text-lg font-bold text-yellow-700 dark:text-yellow-400">{kommoStats.qualificados}</p>
                     <p className="text-[10px] text-muted-foreground">Qualificados</p>
                   </div>
                 </div>
                 <div className="grid grid-cols-4 gap-2">
                   <div className="bg-muted/30 rounded-xl p-3 text-center">
-                    <p className="text-lg font-bold text-purple-400">{kommoStats.atendimento}</p>
+                    <p className="text-lg font-bold text-purple-600 dark:text-purple-400">{kommoStats.atendimento}</p>
                     <p className="text-[10px] text-muted-foreground">Em atendimento</p>
                   </div>
                   <div className="bg-muted/30 rounded-xl p-3 text-center">
-                    <p className="text-lg font-bold text-emerald-400">{kommoStats.won}</p>
+                    <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400">{kommoStats.won}</p>
                     <p className="text-[10px] text-muted-foreground">Fechados</p>
                   </div>
                   <div className="bg-muted/30 rounded-xl p-3 text-center">
-                    <p className="text-lg font-bold text-red-400">{kommoStats.lost}</p>
+                    <p className="text-lg font-bold text-red-600 dark:text-red-400">{kommoStats.lost}</p>
                     <p className="text-[10px] text-muted-foreground">Perdidos</p>
                   </div>
                   <div className="bg-muted/30 rounded-xl p-3 text-center">
@@ -745,13 +531,13 @@ function TabIntegracoes() {
                   {KOMMO_WEBHOOK_URL}
                 </code>
                 <button onClick={copyWebhookUrl} className="px-3 py-2 text-xs font-medium border border-border rounded-lg hover:bg-muted/50 transition-colors shrink-0 flex items-center gap-1.5">
-                  {kommoCopied ? <><Check className="w-3 h-3 text-emerald-400" />Copiado!</> : <><Hash className="w-3 h-3" />Copiar</>}
+                  {kommoCopied ? <><Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />Copiado!</> : <><Hash className="w-3 h-3" />Copiar</>}
                 </button>
               </div>
               <p className="text-[10px] text-muted-foreground mt-2">Eventos: Adicionar lead, Atualizar lead, Mudar status</p>
             </div>
             <button onClick={() => setKommo(false)} disabled={activating === "kommo"}
-              className="w-full py-2 mt-auto text-sm font-medium rounded-xl border border-border text-muted-foreground hover:bg-muted/50 hover:text-red-400 disabled:opacity-50">
+              className="w-full py-2 mt-auto text-sm font-medium rounded-xl border border-border text-muted-foreground hover:bg-muted/50 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50">
               Desativar integração
             </button>
           </div>}
@@ -827,20 +613,6 @@ export default function ConfiguracoesPage() {
     if (t && tabs.some((x) => x.key === t)) setActiveTab(t);
   }, []);
 
-  // Aplicar tema salvo ao carregar
-  useState(() => {
-    if (typeof window === "undefined") return;
-    const saved = localStorage.getItem("dua-crm-theme");
-    if (saved) {
-      const theme = THEMES.find(t => t.id === saved);
-      if (theme) applyTheme(theme);
-    }
-    const fs = localStorage.getItem("dua-crm-fontsize");
-    if (fs) {
-      const sizes: Record<string,number> = { normal:16, reduzido:14, compacto:13 };
-      if (sizes[fs]) document.documentElement.style.fontSize = `${sizes[fs]}px`;
-    }
-  });
 
   return (
     <div className="h-full flex flex-col bg-background">

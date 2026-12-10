@@ -58,13 +58,13 @@ function LeadRow({ lead }: { lead: Lead }) {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <p className="text-sm font-semibold text-gray-800 truncate">{lead.name}</p>
-          {lead.channel === "instagram" ? <Instagram className="h-3 w-3 text-pink-400 shrink-0" /> : <Phone className="h-3 w-3 text-emerald-400 shrink-0" />}
+          {lead.channel === "instagram" ? <Instagram className="h-3 w-3 text-pink-600 dark:text-pink-400 shrink-0" /> : <Phone className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />}
         </div>
-        <p className="text-xs text-gray-400 truncate mt-0.5">{lead.lastMessage}</p>
+        <p className="text-xs text-muted-foreground truncate mt-0.5">{lead.lastMessage}</p>
         {lead.agent && <p className="text-xs text-brand-500 mt-0.5">→ {lead.agent}</p>}
       </div>
       <div className="text-right shrink-0">
-        <p className="text-xs text-gray-400">{lead.time}</p>
+        <p className="text-xs text-muted-foreground">{lead.time}</p>
         <span className={`inline-block text-xs px-2 py-0.5 rounded-full font-medium mt-1 ${s.cls}`}>{s.label}</span>
       </div>
     </div>
@@ -80,7 +80,7 @@ function AgentRow({ agent }: { agent: AIAgent }) {
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-gray-800">{agent.name}</p>
-        <p className="text-xs text-gray-400">{agent.description}</p>
+        <p className="text-xs text-muted-foreground">{agent.description}</p>
       </div>
       <div className="flex items-center gap-1.5 shrink-0">
         <div className={`w-2 h-2 rounded-full ${s.dot}`} />
@@ -98,7 +98,7 @@ function MetricCard({ label, value, sub, badge, badgeGreen, highlight }: {
     <div className={`bg-white rounded-2xl border p-4 ${highlight ? "border-teal-200 bg-teal-50/30" : "border-gray-100"}`}>
       <p className="text-xs text-gray-500 mb-1">{label}</p>
       <p className={`text-2xl font-bold leading-tight ${highlight ? "text-teal-700" : "text-gray-900"}`}>{value}</p>
-      <p className="text-xs text-gray-400 mt-0.5">{sub}</p>
+      <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>
       {badge && (
         <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-2 ${badgeGreen ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
           {badge}
@@ -146,11 +146,11 @@ function DashboardContent() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold text-gray-900">Dashboard</h1>
-            <p className="text-xs text-gray-400 mt-0.5">Hoje, {new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Hoje, {new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })}</p>
           </div>
           <div className="flex items-center gap-3">
             <div className="relative hidden sm:block">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <input type="text" placeholder="Buscar leads..." className="pl-9 pr-4 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-300 w-48" />
             </div>
             <button className="relative p-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-500 hover:text-gray-700 transition-colors">
@@ -166,7 +166,7 @@ function DashboardContent() {
 
         {/* ── Bloco 1: Aquisição de leads ── */}
         <div>
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest mb-3">Aquisição de leads</p>
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-3">Aquisição de leads</p>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <MetricCard label="Leads recebidos" value={loading ? "..." : String(totalLeads)} sub="total na base" badge="este mês" badgeGreen />
             <MetricCard label="Leads ultra qualificados" value={loading ? "..." : String(ultraLeads)} sub="dentro do ICP" badge={totalLeads ? `${Math.round((ultraLeads/totalLeads)*100)}% dos leads` : "tag ICP"} highlight />
@@ -177,7 +177,7 @@ function DashboardContent() {
 
         {/* ── Bloco 2: Vendas e conversão ── */}
         <div>
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest mb-3">Vendas e conversão</p>
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-3">Vendas e conversão</p>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <MetricCard
               label="Faturamento do mês"
@@ -211,7 +211,7 @@ function DashboardContent() {
 
         {/* ── Bloco 3: Retenção e valor ── */}
         <div>
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest mb-3">Retenção e valor do cliente</p>
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-3">Retenção e valor do cliente</p>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <MetricCard label="LTV estimado" value={loading ? "..." : fmt(ltv)} sub="por cliente (~8 meses)" badge="ticket × retenção" badgeGreen={ltv > 0} />
             <MetricCard label="LTV / CAC" value={loading ? "..." : `${ltvCac}x`} sub="retorno por real investido" badge={ltvCac >= 3 ? "Saudável (meta: >3x)" : "Atenção"} badgeGreen={ltvCac >= 3} />
@@ -220,7 +220,7 @@ function DashboardContent() {
               <p className={`text-2xl font-bold ${inadimplencia > 15 ? "text-red-600" : "text-emerald-700"}`}>
                 {loading ? "..." : `${Math.round(inadimplencia)}%`}
               </p>
-              <p className="text-xs text-gray-400 mt-0.5">cobranças vencidas</p>
+              <p className="text-xs text-muted-foreground mt-0.5">cobranças vencidas</p>
               <div className="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
                 <div className={`h-full rounded-full ${inadimplencia > 15 ? "bg-red-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(inadimplencia, 100)}%` }} />
               </div>
@@ -255,7 +255,7 @@ function DashboardContent() {
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-50">
               <h2 className="font-semibold text-gray-800">Agentes de IA</h2>
-              <button className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-50 transition-colors">
+              <button className="p-1.5 rounded-lg text-muted-foreground hover:text-gray-600 hover:bg-gray-50 transition-colors">
                 <MoreHorizontal className="h-4 w-4" />
               </button>
             </div>

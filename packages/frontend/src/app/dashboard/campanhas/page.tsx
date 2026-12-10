@@ -130,7 +130,7 @@ export default function CampanhasPage() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-xl font-bold text-gray-900">Campanhas</h1>
-            <p className="text-sm text-gray-400 mt-0.5">Envio em massa para seus contatos</p>
+            <p className="text-sm text-muted-foreground mt-0.5">Envio em massa para seus contatos</p>
           </div>
           <button
             onClick={() => setShowNew(true)}
@@ -151,7 +151,7 @@ export default function CampanhasPage() {
             <div key={stat.label} className="bg-white rounded-2xl p-4 border border-gray-100 flex items-center gap-4">
               <div className={`p-2.5 rounded-xl ${stat.color}`}>{stat.icon}</div>
               <div>
-                <p className="text-xs text-gray-400">{stat.label}</p>
+                <p className="text-xs text-muted-foreground">{stat.label}</p>
                 <p className="text-xl font-bold text-gray-900">{stat.value}</p>
               </div>
             </div>
@@ -160,7 +160,7 @@ export default function CampanhasPage() {
 
         {/* Search */}
         <div className="relative mb-4 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -194,10 +194,10 @@ export default function CampanhasPage() {
                           {st.label}
                         </span>
                       </div>
-                      <p className="text-xs text-gray-400 line-clamp-1">{camp.message}</p>
+                      <p className="text-xs text-muted-foreground line-clamp-1">{camp.message}</p>
                       <div className="flex items-center gap-3 mt-2">
                         {camp.sentAt && (
-                          <span className="text-[11px] text-gray-400 flex items-center gap-1">
+                          <span className="text-[11px] text-muted-foreground flex items-center gap-1">
                             <Send className="w-3 h-3" />
                             Enviada {new Date(camp.sentAt).toLocaleDateString("pt-BR")}
                           </span>
@@ -215,22 +215,22 @@ export default function CampanhasPage() {
                   {/* Stats */}
                   <div className="flex items-center gap-6 shrink-0">
                     <div className="text-center">
-                      <p className="text-xs text-gray-400 mb-0.5">Contatos</p>
+                      <p className="text-xs text-muted-foreground mb-0.5">Contatos</p>
                       <p className="text-sm font-bold text-gray-800">{camp.total}</p>
                     </div>
                     {camp.status === "sent" && (
                       <>
                         <div className="text-center">
-                          <p className="text-xs text-gray-400 mb-0.5">Entregues</p>
+                          <p className="text-xs text-muted-foreground mb-0.5">Entregues</p>
                           <p className="text-sm font-bold text-gray-800">{deliveryRate}%</p>
                         </div>
                         <div className="text-center">
-                          <p className="text-xs text-gray-400 mb-0.5">Lidas</p>
+                          <p className="text-xs text-muted-foreground mb-0.5">Lidas</p>
                           <p className="text-sm font-bold text-gray-800">{readRate}%</p>
                         </div>
                       </>
                     )}
-                    <button className="p-2 rounded-xl hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors">
+                    <button className="p-2 rounded-xl hover:bg-gray-100 text-muted-foreground hover:text-gray-700 transition-colors">
                       <MoreVertical className="w-4 h-4" />
                     </button>
                   </div>
@@ -241,7 +241,7 @@ export default function CampanhasPage() {
         </div>
 
         {filtered.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-20 text-gray-400">
+          <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
             <Megaphone className="w-10 h-10 mb-3 opacity-30" />
             <p className="text-sm font-medium">Nenhuma campanha encontrada</p>
           </div>
@@ -255,7 +255,7 @@ export default function CampanhasPage() {
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-lg font-bold text-gray-900">Nova Campanha</h2>
               <button onClick={() => setShowNew(false)} className="p-1.5 rounded-xl hover:bg-gray-100">
-                <X className="w-4 h-4 text-gray-400" />
+                <X className="w-4 h-4 text-muted-foreground" />
               </button>
             </div>
             <div className="space-y-4">

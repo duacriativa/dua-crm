@@ -95,7 +95,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
             </div>
             <div>
               <p className="font-bold text-gray-900 leading-tight">Dua CRM</p>
-              <p className="text-xs text-gray-400">Para marcas de moda</p>
+              <p className="text-xs text-muted-foreground">Para marcas de moda</p>
             </div>
           </div>
 
@@ -118,7 +118,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
                     type="email"
                     placeholder="seu@email.com.br"
                     required
-                    className="w-full bg-transparent text-sm p-4 rounded-2xl focus:outline-none text-gray-900 placeholder:text-gray-400"
+                    className="w-full bg-transparent text-sm p-4 rounded-2xl focus:outline-none text-gray-900 placeholder:text-muted-foreground"
                   />
                 </GlassInputWrapper>
               </div>
@@ -134,7 +134,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
                       type={showPassword ? "text" : "password"}
                       placeholder="Sua senha"
                       required
-                      className="w-full bg-transparent text-sm p-4 pr-12 rounded-2xl focus:outline-none text-gray-900 placeholder:text-gray-400"
+                      className="w-full bg-transparent text-sm p-4 pr-12 rounded-2xl focus:outline-none text-gray-900 placeholder:text-muted-foreground"
                     />
                     <button
                       type="button"
@@ -142,9 +142,9 @@ export const SignInPage: React.FC<SignInPageProps> = ({
                       className="absolute inset-y-0 right-3 flex items-center"
                     >
                       {showPassword ? (
-                        <EyeOff className="w-5 h-5 text-gray-400 hover:text-gray-600 transition-colors" />
+                        <EyeOff className="w-5 h-5 text-muted-foreground hover:text-gray-600 transition-colors" />
                       ) : (
-                        <Eye className="w-5 h-5 text-gray-400 hover:text-gray-600 transition-colors" />
+                        <Eye className="w-5 h-5 text-muted-foreground hover:text-gray-600 transition-colors" />
                       )}
                     </button>
                   </div>
@@ -182,7 +182,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
 
             <div className="relative flex items-center justify-center">
               <span className="w-full border-t border-gray-200" />
-              <span className="px-4 text-sm text-gray-400 bg-white absolute">
+              <span className="px-4 text-sm text-muted-foreground bg-white absolute">
                 ou continue com
               </span>
             </div>

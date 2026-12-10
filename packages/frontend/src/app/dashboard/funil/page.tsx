@@ -553,7 +553,7 @@ export default function FunilPage() {
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button onClick={() => setActivePipeline(null)} className="text-xs text-muted-foreground hover:text-foreground/80 shrink-0">Funis</button>
-            <ChevronRight className="w-3.5 h-3.5 text-gray-300 shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             {/* Troca de funil (Vendas, Instagram…) e criação de um novo direto daqui */}
             <select value={activePipeline.id} title="Trocar de funil"
               onChange={(e) => {
@@ -634,7 +634,7 @@ export default function FunilPage() {
                   ) : (
                     <>
                       <div className="flex items-center gap-2 min-w-0">
-                        <GripVertical className="w-3 h-3 text-gray-300 shrink-0" />
+                        <GripVertical className="w-3 h-3 text-muted-foreground shrink-0" />
                         <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: stage.color }} />
                         <span className="text-sm font-semibold text-foreground/80 truncate">{stage.name}</span>
                         {kind === "WON" && <span title="Etapa de ganho"><Trophy className="w-3.5 h-3.5 text-green-500 shrink-0" /></span>}
@@ -754,7 +754,7 @@ export default function FunilPage() {
                       {lead.contact.phone && <p className="text-xs text-muted-foreground ml-9">{lead.contact.phone}</p>}
                       {cardParsed.instagram && (
                         <div className="flex items-center gap-1.5 ml-9 mt-1">
-                          <Instagram className="w-3 h-3 text-pink-400" />
+                          <Instagram className="w-3 h-3 text-pink-600 dark:text-pink-400" />
                           <span className="text-xs text-muted-foreground">@{cardParsed.instagram.replace("@", "")}</span>
                         </div>
                       )}

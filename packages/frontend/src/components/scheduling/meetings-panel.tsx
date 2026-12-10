@@ -34,8 +34,8 @@ const dayLabel = (iso: string) => {
 const STATUS: Record<string, { label: string; cls: string }> = {
   SCHEDULED: { label: "Agendada", cls: "bg-primary/15 text-primary border-primary/30" },
   CANCELLED: { label: "Cancelada", cls: "bg-muted text-muted-foreground border-border" },
-  NO_SHOW: { label: "Não compareceu", cls: "bg-red-500/15 text-red-400 border-red-500/30" },
-  COMPLETED: { label: "Realizada", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" },
+  NO_SHOW: { label: "Não compareceu", cls: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30" },
+  COMPLETED: { label: "Realizada", cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" },
 };
 
 /** Lista "Reuniões" da Agenda: próximas e passadas, com Meet, remarcar, cancelar e não compareceu. */
@@ -121,7 +121,7 @@ export function MeetingsPanel({ onChanged }: { onChanged?: () => void }) {
         <div className="flex items-center gap-2">
           {slug && (
             <button onClick={() => { navigator.clipboard.writeText(bookingUrl(slug)); setCopied(true); setTimeout(() => setCopied(false), 2000); }} className={btn}>
-              {copied ? <><Check className="w-3.5 h-3.5 text-emerald-400" /> Copiado!</> : <><Copy className="w-3.5 h-3.5" /> Link de agendamento</>}
+              {copied ? <><Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Copiado!</> : <><Copy className="w-3.5 h-3.5" /> Link de agendamento</>}
             </button>
           )}
           <button onClick={() => setBlocking({ date: dayKey(new Date().toISOString()), start: "09:00", end: "11:00", title: "" })} className={btn}>
@@ -131,7 +131,7 @@ export function MeetingsPanel({ onChanged }: { onChanged?: () => void }) {
         </div>
       </div>
 
-      {error && <p className="text-sm text-red-400 mb-3">{error}</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
       {scope === "upcoming" && blocks.length > 0 && (
         <div className="mb-6">
           <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground mb-2">Horários bloqueados</p>

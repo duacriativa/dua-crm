@@ -125,7 +125,7 @@ export default function PlanoPedidoPage({ params }: { params: { id: string } }) 
   };
 
   if (!o) {
-    return <div className="flex justify-center py-32">{error ? <p className="text-sm text-red-400">{error}</p> : <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />}</div>;
+    return <div className="flex justify-center py-32">{error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />}</div>;
   }
 
   const running = o.generating || o.generationState === "RUNNING";
@@ -147,7 +147,7 @@ export default function PlanoPedidoPage({ params }: { params: { id: string } }) 
           <div className="flex items-center gap-2 flex-wrap">
             <StatusBadge status={o.status} approved={approved} />
             {o.dueAt && !["DELIVERED", "CANCELED"].includes(o.status) && (
-              <span className={`inline-flex items-center gap-1 text-xs font-semibold ${o.late ? "text-red-400" : "text-foreground"}`}>
+              <span className={`inline-flex items-center gap-1 text-xs font-semibold ${o.late ? "text-red-600 dark:text-red-400" : "text-foreground"}`}>
                 <Timer className="w-3.5 h-3.5" /> {dueLabel(o.dueAt)} · até {fmtDateTime(o.dueAt)}
               </span>
             )}
@@ -155,11 +155,11 @@ export default function PlanoPedidoPage({ params }: { params: { id: string } }) 
         </div>
 
         {o.late && (
-          <div className="mt-4 flex items-center gap-2 text-sm font-semibold text-red-400 bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3">
+          <div className="mt-4 flex items-center gap-2 text-sm font-semibold text-red-600 dark:text-red-400 bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3">
             <AlertTriangle className="w-4 h-4" /> Prazo de entrega estourado.
           </div>
         )}
-        {error && <p className="mt-4 text-sm text-red-400 bg-red-500/10 rounded-xl px-4 py-2.5">{error}</p>}
+        {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400 bg-red-500/10 rounded-xl px-4 py-2.5">{error}</p>}
 
         <div className="mt-5 grid lg:grid-cols-[1fr_340px] gap-5 items-start">
           {/* Plano */}
@@ -193,7 +193,7 @@ export default function PlanoPedidoPage({ params }: { params: { id: string } }) 
 
             {o.generationState === "ERROR" && !running && (
               <div className="border border-red-500/30 rounded-2xl bg-red-500/5 p-5">
-                <p className="font-semibold text-red-400">A geração falhou</p>
+                <p className="font-semibold text-red-600 dark:text-red-400">A geração falhou</p>
                 <p className="text-sm text-muted-foreground mt-1">{o.generationError}</p>
               </div>
             )}
@@ -278,7 +278,7 @@ export default function PlanoPedidoPage({ params }: { params: { id: string } }) 
 
             {o.status === "DELIVERED" && (
               <div className="border border-border rounded-2xl bg-card p-5">
-                <p className="font-semibold text-emerald-400">Entregue {o.deliveredAt ? fmtDateTime(o.deliveredAt) : ""}</p>
+                <p className="font-semibold text-emerald-600 dark:text-emerald-400">Entregue {o.deliveredAt ? fmtDateTime(o.deliveredAt) : ""}</p>
                 <button className={`${btn} w-full mt-3`} disabled={!!busy} onClick={() => act("back", () => api.patch(`/plan-orders/${o.id}/status`, { status: "IN_REVIEW" }))}>
                   <Undo2 className="w-4 h-4" /> Voltar para revisão
                 </button>
@@ -324,7 +324,7 @@ export default function PlanoPedidoPage({ params }: { params: { id: string } }) 
                 {copied === "client" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} Link de acompanhamento do cliente
               </button>
               {!["DELIVERED", "CANCELED"].includes(o.status) && (
-                <button className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-muted-foreground hover:text-red-400" disabled={!!busy}
+                <button className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-muted-foreground hover:text-red-600 dark:hover:text-red-400" disabled={!!busy}
                   onClick={() => confirm("Cancelar este pedido? (o estorno, se houver, é feito no Asaas)") && act("cancel", () => api.patch(`/plan-orders/${o.id}/status`, { status: "CANCELED" }))}>
                   <XCircle className="w-3.5 h-3.5" /> Cancelar pedido
                 </button>

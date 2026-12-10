@@ -34,11 +34,11 @@ const SERVICES_OPTIONS = [
 ];
 
 const SEG_COLOR: Record<string,string> = {
-  NEW: "bg-blue-500/15 text-blue-400 border-blue-500/30",
-  ACTIVE: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  VIP: "bg-amber-500/15 text-amber-400 border-amber-500/30",
-  AT_RISK: "bg-red-500/15 text-red-400 border-red-500/30",
-  DORMANT: "bg-slate-500/15 text-slate-400 border-slate-500/30",
+  NEW: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
+  ACTIVE: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+  VIP: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
+  AT_RISK: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30",
+  DORMANT: "bg-slate-500/15 text-muted-foreground border-slate-500/30",
 };
 const SEG_LABEL: Record<string,string> = {
   NEW:"Novo", ACTIVE:"Ativo", VIP:"VIP", AT_RISK:"Em Risco", DORMANT:"Inativo",
@@ -82,7 +82,7 @@ function TagInput({ value, onChange }: { value: string; onChange: (v: string) =>
       {tags.map(tag => (
         <span key={tag} className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/20">
           {tag}
-          <button type="button" onClick={e => { e.stopPropagation(); removeTag(tag); }} className="hover:text-red-400 transition-colors">×</button>
+          <button type="button" onClick={e => { e.stopPropagation(); removeTag(tag); }} className="hover:text-red-600 dark:hover:text-red-400 transition-colors">×</button>
         </span>
       ))}
       <input id="tag-input-field" value={input} onChange={e => setInput(e.target.value)} onKeyDown={handleKey}
@@ -350,7 +350,7 @@ export default function ContatosPage() {
             {/* Brevo sync dropdown */}
             <div className="hidden sm:block relative group">
               <button disabled={brevoSyncing}
-                className="flex items-center gap-1.5 px-3 py-2 text-sm text-blue-400 border border-blue-500/30 rounded-xl hover:bg-blue-500/10 transition-colors disabled:opacity-50 bg-blue-500/5">
+                className="flex items-center gap-1.5 px-3 py-2 text-sm text-blue-600 dark:text-blue-400 border border-blue-500/30 rounded-xl hover:bg-blue-500/10 transition-colors disabled:opacity-50 bg-blue-500/5">
                 {brevoSyncing ? <RefreshCw className="w-4 h-4 animate-spin"/> : <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.14 13a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 3.05 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 21 16.92z"/></svg>}
                 <span>{brevoSyncing ? "Enviando..." : "Sync Brevo"}</span>
                 <ChevronDown className="w-3 h-3 opacity-60"/>
@@ -389,7 +389,7 @@ export default function ContatosPage() {
           )}
           {brevoResult && (
             <div className="mt-2">
-              <span className="text-xs text-blue-400 bg-blue-500/10 border border-blue-500/20 rounded-xl px-3 py-1.5">
+              <span className="text-xs text-blue-600 dark:text-blue-400 bg-blue-500/10 border border-blue-500/20 rounded-xl px-3 py-1.5">
                 ✓ {brevoResult.synced} contatos enviados para o Brevo
               </span>
             </div>
@@ -404,7 +404,7 @@ export default function ContatosPage() {
               value: statsLoading ? "—" : String(stats.activeClients),
               sub: null,
               Icon: UserCheck,
-              c:"text-emerald-400",
+              c:"text-emerald-600 dark:text-emerald-400",
               bg:"bg-emerald-500/10 border-emerald-500/20",
             },
             {
@@ -412,7 +412,7 @@ export default function ContatosPage() {
               value: statsLoading ? "—" : String(stats.atRiskClients),
               sub:"baixa atividade / contratos vencendo",
               Icon: AlertCircle,
-              c:"text-amber-400",
+              c:"text-amber-700 dark:text-amber-400",
               bg:"bg-amber-500/10 border-amber-500/20",
             },
             {
@@ -420,7 +420,7 @@ export default function ContatosPage() {
               value: statsLoading ? "—" : String(stats.cancelledThisMonth),
               sub:"contratos encerrados",
               Icon: UserX,
-              c:"text-red-400",
+              c:"text-red-600 dark:text-red-400",
               bg:"bg-red-500/10 border-red-500/20",
             },
             {
@@ -428,7 +428,7 @@ export default function ContatosPage() {
               value: statsLoading ? "—" : `${stats.churnRate.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}%`,
               sub:"cancelados ÷ base do início do mês",
               Icon: TrendingDown,
-              c:"text-rose-400",
+              c:"text-rose-600 dark:text-rose-400",
               bg:"bg-rose-500/10 border-rose-500/20",
             },
           ].map(({label,value,sub,Icon,c,bg})=>(
@@ -708,7 +708,7 @@ export default function ContatosPage() {
               {/* Dados principais */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="text-sm font-medium text-foreground block mb-1.5">Nome Cliente/Empresa <span className="text-red-400">*</span></label>
+                  <label className="text-sm font-medium text-foreground block mb-1.5">Nome Cliente/Empresa <span className="text-red-600 dark:text-red-400">*</span></label>
                   <input value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))}
                     placeholder="Ex: João Silva ou Agência XYZ" autoFocus className={inp}/>
                 </div>

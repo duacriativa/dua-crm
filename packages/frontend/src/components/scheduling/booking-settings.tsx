@@ -60,12 +60,12 @@ export function GoogleCalendarCard({ onChange }: { onChange?: () => void } = {})
           </div>
         </div>
         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-          st?.connected ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" : "bg-amber-500/15 text-amber-400 border-amber-500/30"}`}>
+          st?.connected ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" : "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30"}`}>
           {st === null ? "Verificando..." : st.connected ? "Conectado" : "Desconectado"}
         </span>
       </div>
-      {st && !st.configured && <p className="text-xs text-amber-400 mb-3">Faltam GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no servidor.</p>}
-      {error && <p className="text-xs text-red-400 mb-3">{error}</p>}
+      {st && !st.configured && <p className="text-xs text-amber-700 dark:text-amber-400 mb-3">Faltam GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no servidor.</p>}
+      {error && <p className="text-xs text-red-600 dark:text-red-400 mb-3">{error}</p>}
       {st?.connected ? (
         <button onClick={disconnect} disabled={busy} className="w-full py-2 mt-auto text-sm font-medium rounded-xl border border-border text-muted-foreground hover:bg-muted/50 disabled:opacity-50">
           Desconectar
@@ -96,7 +96,7 @@ function RangesEditor({ ranges, onChange }: { ranges: Ranges; onChange: (r: Rang
           <input type="time" value={a} onChange={(e) => onChange(ranges.map((r, j) => (j === i ? [e.target.value, r[1]] : r)) as Ranges)} className={`${inp} w-28`} />
           <span className="text-muted-foreground text-sm">–</span>
           <input type="time" value={b} onChange={(e) => onChange(ranges.map((r, j) => (j === i ? [r[0], e.target.value] : r)) as Ranges)} className={`${inp} w-28`} />
-          <button type="button" onClick={() => onChange(ranges.filter((_, j) => j !== i))} className="p-1.5 rounded-lg text-muted-foreground hover:text-red-400 hover:bg-muted/50" title="Remover faixa">
+          <button type="button" onClick={() => onChange(ranges.filter((_, j) => j !== i))} className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 dark:hover:text-red-400 hover:bg-muted/50" title="Remover faixa">
             <Trash2 className="w-4 h-4" />
           </button>
         </div>
@@ -122,7 +122,7 @@ export function BookingSettings() {
     api.get("/scheduling/pages").then((r) => setPage(r.data[0] ?? null)).catch((e) => setError(errMsg(e)));
   }, []);
 
-  if (!page) return <div className="max-w-3xl">{error ? <p className="text-sm text-red-400">{error}</p> : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}</div>;
+  if (!page) return <div className="max-w-3xl">{error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}</div>;
 
   const set = (patch: Partial<BookingPageCfg>) => { setPage({ ...page, ...patch }); setSaved(false); };
   const save = async () => {
@@ -162,7 +162,7 @@ export function BookingSettings() {
           <code className="flex-1 text-xs bg-muted/50 border border-border rounded-lg px-3 py-2 text-muted-foreground truncate font-mono">{url}</code>
           <button onClick={() => { navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
             className="px-3 py-2 text-xs font-medium border border-border rounded-lg hover:bg-muted/50 flex items-center gap-1.5 shrink-0">
-            {copied ? <><Check className="w-3 h-3 text-emerald-400" />Copiado!</> : <><Copy className="w-3 h-3" />Copiar</>}
+            {copied ? <><Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />Copiado!</> : <><Copy className="w-3 h-3" />Copiar</>}
           </button>
           <a href={url} target="_blank" rel="noreferrer" className="px-3 py-2 text-xs font-medium border border-border rounded-lg hover:bg-muted/50 flex items-center gap-1.5 shrink-0">
             <ExternalLink className="w-3 h-3" />Abrir
@@ -229,7 +229,7 @@ export function BookingSettings() {
             <div key={date} className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-6 border border-border rounded-xl p-3">
               <div className="flex items-center gap-2 w-40 shrink-0 pt-2">
                 <button type="button" onClick={() => { const o = { ...page.dateOverrides }; delete o[date]; set({ dateOverrides: o }); }}
-                  className="p-1 rounded-lg text-muted-foreground hover:text-red-400" title="Remover exceção"><X className="w-4 h-4" /></button>
+                  className="p-1 rounded-lg text-muted-foreground hover:text-red-600 dark:hover:text-red-400" title="Remover exceção"><X className="w-4 h-4" /></button>
                 <span className="text-sm font-medium text-foreground">{new Date(`${date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</span>
               </div>
               <div className="flex-1">
@@ -252,8 +252,8 @@ export function BookingSettings() {
         <button onClick={save} disabled={saving} className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-gradient-primary rounded-xl hover:opacity-90 disabled:opacity-60">
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Salvar
         </button>
-        {saved && <span className="text-sm text-emerald-400 flex items-center gap-1"><Check className="w-4 h-4" /> Salvo</span>}
-        {error && <span className="text-sm text-red-400">{error}</span>}
+        {saved && <span className="text-sm text-emerald-600 dark:text-emerald-400 flex items-center gap-1"><Check className="w-4 h-4" /> Salvo</span>}
+        {error && <span className="text-sm text-red-600 dark:text-red-400">{error}</span>}
       </div>
     </div>
   );

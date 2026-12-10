@@ -173,7 +173,7 @@ function dayLabel(dateStr: string) {
 function channelIcon(channel: Channel) {
   if (channel === "WHATSAPP") return <MessageCircle className="w-3.5 h-3.5 text-green-500" />;
   if (channel === "INSTAGRAM") return <Instagram className="w-3.5 h-3.5 text-pink-500" />;
-  return <Circle className="w-3.5 h-3.5 text-gray-400" />;
+  return <Circle className="w-3.5 h-3.5 text-muted-foreground" />;
 }
 // Aberta: precisa de resposta nossa · Aguardando: esperando pagamento/retorno ·
 // Concluída: assunto encerrado · Ignorada: spam/grupo, some da lista.
@@ -182,7 +182,7 @@ const STATUS_META: Record<ConversationStatus, { label: string; action: string; d
   OPEN: { label: "Aberta", action: "Reabrir", dot: "bg-green-500", badge: "bg-green-100 text-green-700", item: "text-blue-700 hover:bg-blue-50" },
   IN_PROGRESS: { label: "Aguardando", action: "Aguardando", dot: "bg-yellow-400", badge: "bg-yellow-100 text-yellow-700", item: "text-yellow-700 hover:bg-yellow-50" },
   RESOLVED: { label: "Concluída", action: "Concluir", dot: "bg-gray-400", badge: "bg-gray-100 text-gray-500", item: "text-green-700 hover:bg-green-50" },
-  ARCHIVED: { label: "Ignorada", action: "Ignorar", dot: "bg-gray-300", badge: "bg-gray-100 text-gray-400", item: "text-gray-600 hover:bg-gray-50" },
+  ARCHIVED: { label: "Ignorada", action: "Ignorar", dot: "bg-gray-300", badge: "bg-gray-100 text-muted-foreground", item: "text-gray-600 hover:bg-gray-50" },
 };
 const STATUS_ICON: Record<ConversationStatus, typeof Clock> = { OPEN: RotateCcw, IN_PROGRESS: Clock, RESOLVED: CheckCheck, ARCHIVED: EyeOff };
 const tabs: { label: string; value: string }[] = [
@@ -1138,20 +1138,20 @@ function ConversasInner() {
               className="p-1.5 text-brand-600 hover:bg-brand-50 rounded-xl" title="Nova conversa">
               <Plus className="w-4 h-4" />
             </button>
-            <button onClick={fetchConversations} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-xl hover:bg-gray-100" title="Atualizar">
+            <button onClick={fetchConversations} className="p-1.5 text-muted-foreground hover:text-gray-700 rounded-xl hover:bg-gray-100" title="Atualizar">
               <RefreshCw className="w-4 h-4" />
             </button>
           </div>
         </div>
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar conversa..." className="w-full pl-9 pr-4 py-2 text-sm text-gray-900 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500" />
         </div>
       </div>
 
       <div className="flex border-b border-gray-100 px-2 pt-1 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
         {tabs.map((tab) => (
-          <button key={tab.value} onClick={() => setActiveTab(tab.value)} className={`px-3 py-2 text-xs font-semibold whitespace-nowrap rounded-t-lg transition-colors ${activeTab === tab.value ? "text-brand-600 border-b-2 border-brand-600" : "text-gray-400 hover:text-gray-700"}`}>
+          <button key={tab.value} onClick={() => setActiveTab(tab.value)} className={`px-3 py-2 text-xs font-semibold whitespace-nowrap rounded-t-lg transition-colors ${activeTab === tab.value ? "text-brand-600 border-b-2 border-brand-600" : "text-muted-foreground hover:text-gray-700"}`}>
             {tab.label}
           </button>
         ))}
@@ -1159,12 +1159,12 @@ function ConversasInner() {
 
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex flex-col items-center justify-center h-40 text-gray-400">
+          <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
             <RefreshCw className="w-6 h-6 animate-spin mb-2 opacity-40" />
             <p className="text-xs">Carregando...</p>
           </div>
         ) : conversations.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-40 text-gray-400">
+          <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
             <MessageCircle className="w-8 h-8 mb-2 opacity-30" />
             <p className="text-sm">Nenhuma conversa</p>
             <p className="text-xs mt-1 opacity-60">As mensagens do WhatsApp aparecerão aqui</p>
@@ -1179,7 +1179,7 @@ function ConversasInner() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-sm font-semibold text-gray-900 truncate">{conv.contact.name}</span>
-                  <span className="text-xs text-gray-400 shrink-0">{timeAgo(conv.updatedAt)}</span>
+                  <span className="text-xs text-muted-foreground shrink-0">{timeAgo(conv.updatedAt)}</span>
                 </div>
                 <div className="flex items-center gap-1 mt-0.5">
                   {channelIcon(conv.channel)}
@@ -1223,7 +1223,7 @@ function ConversasInner() {
               <p className="font-semibold text-gray-900 text-sm leading-tight">{selected.contact.name}</p>
               <div className="flex items-center gap-1">
                 {channelIcon(selected.channel)}
-                <span className="text-xs text-gray-400">{selected.channel === "INSTAGRAM" && selected.contact.instagramHandle ? `@${selected.contact.instagramHandle}` : displayPhone(selected.contact.phone) || displayPhone(selected.externalId)}</span>
+                <span className="text-xs text-muted-foreground">{selected.channel === "INSTAGRAM" && selected.contact.instagramHandle ? `@${selected.contact.instagramHandle}` : displayPhone(selected.contact.phone) || displayPhone(selected.externalId)}</span>
               </div>
             </div>
           </button>
@@ -1244,7 +1244,7 @@ function ConversasInner() {
             {STATUS_META[selected.status]?.label ?? selected.status}
           </span>
           <div className="relative" data-chat-menu>
-            <button onClick={() => setShowChatMenu((v) => !v)} className="p-2 rounded-xl hover:bg-gray-100 text-gray-400">
+            <button onClick={() => setShowChatMenu((v) => !v)} className="p-2 rounded-xl hover:bg-gray-100 text-muted-foreground">
               <MoreVertical className="w-4 h-4" />
             </button>
             {showChatMenu && (
@@ -1278,9 +1278,9 @@ function ConversasInner() {
 
       <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-2">
         {loadingMsgs && messages.length === 0 ? (
-          <div className="flex justify-center py-10"><RefreshCw className="w-5 h-5 animate-spin text-gray-300" /></div>
+          <div className="flex justify-center py-10"><RefreshCw className="w-5 h-5 animate-spin text-muted-foreground" /></div>
         ) : timeline.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 text-gray-400">
+          <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
             <MessageCircle className="w-8 h-8 mb-2 opacity-30" />
             <p className="text-sm">Nenhuma mensagem ainda</p>
           </div>
@@ -1289,7 +1289,7 @@ function ConversasInner() {
             const showDate = i === 0 || new Date(timeline[i - 1].at).toDateString() !== new Date(item.at).toDateString();
             const dateSeparator = showDate && (
               <div className="flex justify-center my-3">
-                <span className="text-[11px] text-gray-400 bg-white px-3 py-1 rounded-full border border-gray-200">
+                <span className="text-[11px] text-muted-foreground bg-white px-3 py-1 rounded-full border border-gray-200">
                   {dayLabel(item.at)}
                 </span>
               </div>
@@ -1368,7 +1368,7 @@ function ConversasInner() {
                     )}
                     {/* Ícone para tipos sem thumbnail */}
                     {(msg.type === "IMAGE" || msg.type === "VIDEO") && !msg.mediaUrl && (
-                      <div className={`flex items-center gap-2 px-4 pt-3 ${isOut ? "text-white/80" : "text-gray-400"}`}>
+                      <div className={`flex items-center gap-2 px-4 pt-3 ${isOut ? "text-white/80" : "text-muted-foreground"}`}>
                         {msg.type === "IMAGE" ? <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
                           : <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="m15 10 5-3v10l-5-3M3 6h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>}
                         <span className="text-xs font-medium">{msg.type === "IMAGE" ? "Imagem" : "Vídeo"}</span>
@@ -1380,7 +1380,7 @@ function ConversasInner() {
                           <AudioPlayer src={msg.mediaUrl} isOut={isOut} />
                         ) : (
                           <button type="button" onClick={() => selected && fetchMediaUrl(selected.id, msg.id).then((r) => { if (r.error) alert(r.error); })}
-                            className={`flex items-center gap-2 ${isOut ? "text-white/80" : "text-gray-400 hover:text-brand-600"}`}>
+                            className={`flex items-center gap-2 ${isOut ? "text-white/80" : "text-muted-foreground hover:text-brand-600"}`}>
                             <Mic className="w-5 h-5" />
                             <span className="text-xs font-medium">Áudio · carregar</span>
                           </button>
@@ -1417,7 +1417,7 @@ function ConversasInner() {
                         const buttons = m ? [...m[2].matchAll(/\[ ([^\]]+) \]/g)].map((b) => b[1]) : [];
                         return (
                           <>
-                            {!isOut && <p className="text-[10px] font-semibold uppercase tracking-wide mb-1 text-gray-400">Tocou no botão</p>}
+                            {!isOut && <p className="text-[10px] font-semibold uppercase tracking-wide mb-1 text-muted-foreground">Tocou no botão</p>}
                             {body && <p className="leading-relaxed whitespace-pre-wrap">{formatWhatsApp(body)}</p>}
                             {buttons.length > 0 && (
                               <div className="flex flex-col gap-1 mt-2">
@@ -1431,16 +1431,16 @@ function ConversasInner() {
                       })()}
                       {msg.type === "TEMPLATE" && (
                         <>
-                          <p className={`text-[10px] font-semibold uppercase tracking-wide mb-1 ${isOut ? "text-white/70" : "text-gray-400"}`}>Template</p>
+                          <p className={`text-[10px] font-semibold uppercase tracking-wide mb-1 ${isOut ? "text-white/70" : "text-muted-foreground"}`}>Template</p>
                           <p className="leading-relaxed whitespace-pre-wrap">{formatWhatsApp(msg.content)}</p>
                         </>
                       )}
                       {(msg.type === "IMAGE" || msg.type === "VIDEO") && msg.content && msg.content !== "[imagem]" && msg.content !== "[vídeo]" && !(msg.mediaUrl && msg.content === "[figurinha]") && (
                         <p className="leading-relaxed whitespace-pre-wrap text-xs mt-1 opacity-90">{formatWhatsApp(msg.content)}</p>
                       )}
-                      <div className={`flex items-center justify-end gap-1 mt-0.5 ${isOut ? "text-white/70" : "text-gray-400"}`}>
+                      <div className={`flex items-center justify-end gap-1 mt-0.5 ${isOut ? "text-white/70" : "text-muted-foreground"}`}>
                         <span className="text-[10px]">{new Date(msg.sentAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
-                        {isOut && (msg.errorCode ? (() => { const err = deliveryError(msg.errorCode, msg.errorMessage); return <span className="flex items-center gap-0.5 text-red-200 font-semibold cursor-help" title={err.title} onClick={(e) => { e.stopPropagation(); alert(err.title); }}><AlertCircle className="w-3 h-3" />{err.label}</span>; })() : msg.readAt ? <CheckCheck className="w-3 h-3 text-blue-300" /> : msg.deliveredAt ? <CheckCheck className="w-3 h-3" /> : <Check className="w-3 h-3" />)}
+                        {isOut && (msg.errorCode ? (() => { const err = deliveryError(msg.errorCode, msg.errorMessage); return <span className="flex items-center gap-0.5 text-red-200 font-semibold cursor-help" title={err.title} onClick={(e) => { e.stopPropagation(); alert(err.title); }}><AlertCircle className="w-3 h-3" />{err.label}</span>; })() : msg.readAt ? <CheckCheck className="w-3 h-3 text-blue-700 dark:text-blue-300" /> : msg.deliveredAt ? <CheckCheck className="w-3 h-3" /> : <Check className="w-3 h-3" />)}
                       </div>
                     </div>
                   </div>
@@ -1470,7 +1470,7 @@ function ConversasInner() {
               </p>
               <p className="text-xs text-gray-600 truncate">{replyingTo.content}</p>
             </div>
-            <button onClick={() => setReplyingTo(null)} className="shrink-0 p-0.5 text-gray-400 hover:text-gray-600">
+            <button onClick={() => setReplyingTo(null)} className="shrink-0 p-0.5 text-muted-foreground hover:text-gray-600">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -1479,7 +1479,7 @@ function ConversasInner() {
           <div className="mb-2 rounded-2xl border border-brand-200 bg-brand-50/60 p-3">
             <div className="flex items-center justify-between mb-1">
               <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-800"><Sparkles className="w-4 h-4 text-brand-600" />Sugestão de resposta</p>
-              <button onClick={() => { setSuggestion(null); setSuggestError(""); }} className="p-1 text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
+              <button onClick={() => { setSuggestion(null); setSuggestError(""); }} className="p-1 text-muted-foreground hover:text-gray-600"><X className="w-4 h-4" /></button>
             </div>
             <p className="text-[11px] text-gray-500 mb-2">Revise e clique em "Usar esta resposta". Nada é enviado sem você.</p>
             {suggesting ? (
@@ -1566,7 +1566,7 @@ function ConversasInner() {
             ) : pendingFile.previewUrl ? (
               <video src={pendingFile.previewUrl} className="w-14 h-14 rounded-xl object-cover shrink-0 bg-black" muted />
             ) : (
-              <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center text-gray-400 shrink-0">
+              <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center text-muted-foreground shrink-0">
                 <FileText className="w-6 h-6" />
               </div>
             )}
@@ -1577,7 +1577,7 @@ function ConversasInner() {
                 {" · "}escreva uma legenda (opcional) e envie
               </p>
             </div>
-            <button onClick={clearPendingFile} title="Remover anexo" className="p-1.5 text-gray-400 hover:text-red-500 rounded-full hover:bg-white">
+            <button onClick={clearPendingFile} title="Remover anexo" className="p-1.5 text-muted-foreground hover:text-red-500 rounded-full hover:bg-white">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -1595,14 +1595,14 @@ function ConversasInner() {
             onClick={() => fileInputRef.current?.click()}
             disabled={sendingMedia || noteMode || isInstagram}
             title={isInstagram ? "Envio de arquivos pelo Instagram ainda não está disponível no CRM" : undefined}
-            className="p-2 text-gray-400 hover:text-gray-600 disabled:opacity-40"
+            className="p-2 text-muted-foreground hover:text-gray-600 disabled:opacity-40"
           >
             <Paperclip className="w-5 h-5" />
           </button>
           <div className="relative" ref={emojiPickerRef}>
             <button
               onClick={() => setShowEmojiPicker(v => !v)}
-              className="p-2 text-gray-400 hover:text-gray-600"
+              className="p-2 text-muted-foreground hover:text-gray-600"
             >
               <Smile className="w-5 h-5" />
             </button>
@@ -1642,14 +1642,14 @@ function ConversasInner() {
               ) : (
                 <span className="text-xs text-red-500 truncate">Gravando áudio…</span>
               )}
-              <button onClick={() => stopRecording(true)} title="Descartar áudio" className="ml-auto shrink-0 p-1 text-red-400 hover:text-red-600">
+              <button onClick={() => stopRecording(true)} title="Descartar áudio" className="ml-auto shrink-0 p-1 text-red-600 dark:text-red-400 hover:text-red-600">
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
           ) : (
           <textarea value={newMessage} onChange={handleMessageChange} onKeyDown={handleKeyDown} onPaste={handlePaste}
             placeholder={noteMode ? (noteRecipient ? `Mensagem para ${noteRecipient}: o cliente não vê` : "Nota interna: só a equipe vê, não vai para o WhatsApp") : pendingFile ? "Adicione uma legenda..." : replyingTo ? "Digite sua resposta..." : "Digite uma mensagem..."}
-            ref={textareaRef} data-autogrow rows={1} className={`flex-1 resize-none text-gray-900 placeholder:text-gray-400 border rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 max-h-60 overflow-y-auto ${noteMode ? "bg-amber-50 border-amber-200 focus:ring-amber-400" : "bg-gray-50 border-gray-200 focus:ring-brand-500"}`} style={{ minHeight: "42px" }} />
+            ref={textareaRef} data-autogrow rows={1} className={`flex-1 resize-none text-gray-900 placeholder:text-muted-foreground border rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 max-h-60 overflow-y-auto ${noteMode ? "bg-amber-50 border-amber-200 focus:ring-amber-400" : "bg-gray-50 border-gray-200 focus:ring-brand-500"}`} style={{ minHeight: "42px" }} />
           )}
           {noteMode ? (
             <button onClick={saveNote} disabled={!newMessage.trim() || savingNote} title={noteRecipient ? `Avisar ${noteRecipient}` : "Salvar nota"}
@@ -1689,7 +1689,7 @@ function ConversasInner() {
       )}
     </div>
   ) : (
-    <div className="flex-1 hidden lg:flex flex-col items-center justify-center bg-gray-50 text-gray-400">
+    <div className="flex-1 hidden lg:flex flex-col items-center justify-center bg-gray-50 text-muted-foreground">
       <MessageCircle className="w-12 h-12 mb-3 opacity-30" />
       <p className="text-sm font-medium">Selecione uma conversa</p>
       <p className="text-xs mt-1 opacity-70">Mensagens do WhatsApp aparecem aqui automaticamente</p>
@@ -1714,7 +1714,7 @@ function ConversasInner() {
       <div className="p-4 border-b border-gray-100 text-center">
         <div className="w-12 h-12 rounded-full bg-brand-100 text-brand-600 font-bold text-lg flex items-center justify-center mx-auto mb-2">{selected.contact.name.charAt(0)}</div>
         <h2 className="font-bold text-gray-900 text-sm">{selected.contact.name}</h2>
-        {selected.contact.phone && <p className="text-xs text-gray-400 mt-0.5">{displayPhone(selected.contact.phone)}</p>}
+        {selected.contact.phone && <p className="text-xs text-muted-foreground mt-0.5">{displayPhone(selected.contact.phone)}</p>}
         {selected.contact.instagramHandle && (
           <a href={`https://instagram.com/${selected.contact.instagramHandle}`} target="_blank" rel="noreferrer" className="text-xs text-pink-600 hover:underline mt-0.5 block">@{selected.contact.instagramHandle}</a>
         )}
@@ -1723,9 +1723,9 @@ function ConversasInner() {
             {/* Lead ↔ Cliente: um clique troca o tipo do contato */}
             <div className="inline-flex rounded-full bg-gray-100 p-0.5 text-xs font-semibold">
               <button onClick={() => contactInfo.type !== "LEAD" && patchContact({ type: "LEAD" })}
-                className={`px-3 py-1 rounded-full transition-colors ${contactInfo.type === "LEAD" ? "bg-white text-gray-800 shadow-sm" : "text-gray-400 hover:text-gray-600"}`}>Lead</button>
+                className={`px-3 py-1 rounded-full transition-colors ${contactInfo.type === "LEAD" ? "bg-white text-gray-800 shadow-sm" : "text-muted-foreground hover:text-gray-600"}`}>Lead</button>
               <button onClick={() => contactInfo.type !== "CLIENT" && patchContact({ type: "CLIENT" })}
-                className={`px-3 py-1 rounded-full transition-colors flex items-center gap-1 ${contactInfo.type === "CLIENT" ? "bg-green-500 text-white shadow-sm" : "text-gray-400 hover:text-gray-600"}`}>
+                className={`px-3 py-1 rounded-full transition-colors flex items-center gap-1 ${contactInfo.type === "CLIENT" ? "bg-green-500 text-white shadow-sm" : "text-muted-foreground hover:text-gray-600"}`}>
                 <BadgeCheck className="w-3.5 h-3.5" />Cliente
               </button>
             </div>
@@ -1734,7 +1734,7 @@ function ConversasInner() {
                 {contactInfo.contracts?.map((ct) => (
                   <p key={ct.id} className="text-xs text-gray-700"><span className="font-semibold">{ct.clientName}</span> · {SERVICE_LABEL[ct.serviceType] ?? ct.serviceType}</p>
                 ))}
-                {contactInfo.clientSince && <p className="text-[11px] text-gray-400">Cliente desde {new Date(contactInfo.clientSince).toLocaleDateString("pt-BR")}</p>}
+                {contactInfo.clientSince && <p className="text-[11px] text-muted-foreground">Cliente desde {new Date(contactInfo.clientSince).toLocaleDateString("pt-BR")}</p>}
               </div>
             )}
           </div>
@@ -1757,7 +1757,7 @@ function ConversasInner() {
             <Instagram className="w-3.5 h-3.5 shrink-0" /><span className="truncate">@{ig}</span>
           </a>) });
         else rows.push({ label: "Instagram", value: (
-          <button onClick={openEditContact} className="text-gray-400 hover:text-pink-600 flex items-center gap-1">
+          <button onClick={openEditContact} className="text-muted-foreground hover:text-pink-600 flex items-center gap-1">
             <Instagram className="w-3.5 h-3.5 shrink-0" />Adicionar @
           </button>) });
         if (contactInfo.email) rows.push({ label: "E-mail", value: (
@@ -1775,7 +1775,7 @@ function ConversasInner() {
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Dados do lead</p>
             {rows.map((r) => (
               <div key={r.label} className="min-w-0">
-                <p className="text-[11px] text-gray-400">{r.label}</p>
+                <p className="text-[11px] text-muted-foreground">{r.label}</p>
                 <div className="text-xs font-medium text-gray-700 break-words">{r.value}</div>
               </div>
             ))}
@@ -1798,14 +1798,14 @@ function ConversasInner() {
             <input value={newTag} onChange={(e) => setNewTag(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTag(); } if (e.key === "Escape") setNewTag(""); }}
               onBlur={addTag} placeholder="+ tag"
-              className="text-xs text-gray-900 placeholder:text-gray-400 w-20 focus:w-full px-2 py-1 rounded-full border border-dashed border-gray-200 focus:border-brand-300 focus:outline-none bg-transparent transition-all" />
+              className="text-xs text-gray-900 placeholder:text-muted-foreground w-20 focus:w-full px-2 py-1 rounded-full border border-dashed border-gray-200 focus:border-brand-300 focus:outline-none bg-transparent transition-all" />
           )}
         </div>
       </div>
       <div className="p-4 space-y-2.5">
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Conversa</p>
-        <div className="flex justify-between"><span className="text-xs text-gray-400">Canal</span><div className="flex items-center gap-1">{channelIcon(selected.channel)}<span className="text-xs font-medium text-gray-700">{selected.channel}</span></div></div>
-        <div className="flex justify-between"><span className="text-xs text-gray-400">Iniciada</span><span className="text-xs font-medium text-gray-700">{new Date(selected.createdAt).toLocaleDateString("pt-BR")}</span></div>
+        <div className="flex justify-between"><span className="text-xs text-muted-foreground">Canal</span><div className="flex items-center gap-1">{channelIcon(selected.channel)}<span className="text-xs font-medium text-gray-700">{selected.channel}</span></div></div>
+        <div className="flex justify-between"><span className="text-xs text-muted-foreground">Iniciada</span><span className="text-xs font-medium text-gray-700">{new Date(selected.createdAt).toLocaleDateString("pt-BR")}</span></div>
       </div>
     </aside>
   ) : null;
@@ -1904,7 +1904,7 @@ function ConversasInner() {
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-base font-bold text-gray-900">Nova Conversa</h2>
               <button onClick={() => setShowNewConv(false)} className="p-1.5 rounded-xl hover:bg-gray-100">
-                <X className="w-4 h-4 text-gray-400" />
+                <X className="w-4 h-4 text-muted-foreground" />
               </button>
             </div>
             <div className="space-y-3">
@@ -1948,7 +1948,7 @@ function ConversasInner() {
 export default function ConversasPage() {
   return (
     <Suspense fallback={
-      <div className="flex items-center justify-center h-full text-gray-400">
+      <div className="flex items-center justify-center h-full text-muted-foreground">
         <RefreshCw className="w-6 h-6 animate-spin" />
       </div>
     }>

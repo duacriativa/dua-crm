@@ -1,10 +1,11 @@
 "use client";
 import { authFetch } from "@/lib/auth-fetch";
 
-import { Sidebar } from "@/components/ui/sidebar";
+import { Sidebar, SidebarBrand, UserMenu } from "@/components/ui/sidebar";
+import { pintarTema, temaSalvo } from "@/lib/tema";
 import { PushPrompt } from "@/components/notifications/push-prompt";
 import { NotificationsBell } from "@/components/notifications/notifications-bell";
-import { Search, Globe, Headphones, Trophy, X, TrendingUp, ChevronRight, Eye, EyeOff } from "lucide-react";
+import { Search, Trophy, X, TrendingUp, ChevronRight, Eye, EyeOff } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 
@@ -47,7 +48,7 @@ function GlobalSearch() {
     return () => document.removeEventListener("mousedown", handle);
   }, []);
 
-  const typeColor: Record<string, string> = { cliente: "text-emerald-400", lead: "text-primary", conversa: "text-blue-400" };
+  const typeColor: Record<string, string> = { cliente: "text-emerald-700 dark:text-emerald-400", lead: "text-primary", conversa: "text-sky-700 dark:text-sky-400" };
   const typeLabel: Record<string, string> = { cliente: "Cliente", lead: "Lead", conversa: "Conversa" };
 
   return (
@@ -58,10 +59,10 @@ function GlobalSearch() {
         onChange={e => { setQuery(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
         placeholder="Buscar clientes, leads, conversas…"
-        className="w-full pl-9 pr-4 py-2 text-sm bg-muted/50 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 text-foreground placeholder:text-muted-foreground"
+        className="w-full pl-9 pr-4 py-2 text-sm bg-background border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/60 focus:bg-card text-foreground placeholder:text-muted-foreground"
       />
       {open && query && (
-        <div className="absolute top-full mt-1 left-0 right-0 bg-card border border-border rounded-2xl shadow-2xl z-50 overflow-hidden">
+        <div className="absolute top-full mt-1 left-0 right-0 bg-popover border border-border rounded-2xl shadow-lg z-50 overflow-hidden">
           {loading && <div className="px-4 py-3 text-xs text-muted-foreground">Buscando...</div>}
           {!loading && results.length === 0 && <div className="px-4 py-3 text-xs text-muted-foreground">Nenhum resultado para "{query}"</div>}
           {results.map((r, i) => (
@@ -225,7 +226,7 @@ function TrophyWidget() {
                       {conquistado ? "✓" : "○"}
                     </div>
                     <span className={`flex-1 font-medium ${conquistado ? "text-foreground" : "text-muted-foreground"}`}>{brl(marco)}</span>
-                    <span className={`text-xs ${conquistado ? "text-emerald-400 font-semibold" : "text-muted-foreground"}`}>
+                    <span className={`text-xs ${conquistado ? "text-emerald-600 dark:text-emerald-400 font-semibold" : "text-muted-foreground"}`}>
                       {conquistado ? "✓ Conquistado" : `faltam ${fmtBR(falta)}`}
                     </span>
                   </div>
@@ -295,7 +296,21 @@ function useKeyboardAwareHeight() {
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [authed, setAuthed] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   useKeyboardAwareHeight();
+
+  // Painel no tema da pessoa (claro por padrão); ao sair para uma página pública, volta o escuro dela
+  useEffect(() => {
+    pintarTema(temaSalvo());
+    return () => pintarTema("escuro");
+  }, []);
+
+  // Menu recolhido fica salvo neste navegador
+  useEffect(() => { try { setCollapsed(localStorage.getItem("dua-menu-recolhido") === "1"); } catch {} }, []);
+  const toggleMenu = () => setCollapsed((c) => {
+    try { localStorage.setItem("dua-menu-recolhido", c ? "0" : "1"); } catch {}
+    return !c;
+  });
 
   // Toque na notificação com o app aberto: o service worker pede para abrir a conversa
   useEffect(() => {
@@ -326,26 +341,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="app-shell flex overflow-hidden bg-background">
-      <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Header — desktop */}
-        <header className="hidden lg:flex sticky top-0 z-30 h-16 border-b border-border bg-background/80 backdrop-blur-xl items-center gap-3 px-6 shrink-0">
+    <div className="app-shell flex flex-col overflow-hidden bg-background">
+      {/* Topo — computador: logo e recolher à esquerda, busca, meta, sino e pessoa à direita */}
+      <header className="hidden lg:flex h-16 shrink-0 items-center bg-sidebar border-b border-sidebar-border z-30">
+        <SidebarBrand collapsed={collapsed} onToggle={toggleMenu} />
+        <div className="flex flex-1 items-center gap-3 px-6 min-w-0">
           <GlobalSearch />
-          <TrophyWidget />
-          <div className="flex items-center gap-1 xl:ml-0 ml-auto">
-            <button className="p-2 rounded-xl hover:bg-muted/60 transition-colors text-muted-foreground hover:text-foreground">
-              <Globe className="h-5 w-5" />
-            </button>
-            <button className="p-2 rounded-xl hover:bg-muted/60 transition-colors text-muted-foreground hover:text-foreground">
-              <Headphones className="h-5 w-5" />
-            </button>
+          <div className="ml-auto flex items-center gap-2">
+            <TrophyWidget />
             <NotificationsBell />
+            <div className="h-6 w-px bg-border" />
+            <UserMenu />
           </div>
-        </header>
-        <main className="app-main flex-1 overflow-auto pt-[calc(3.5rem+env(safe-area-inset-top))] pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pt-0 lg:pb-0">
+        </div>
+      </header>
+      <div className="flex flex-1 min-h-0">
+        <Sidebar collapsed={collapsed} />
+        <main className="app-main flex-1 min-w-0 overflow-auto flex flex-col pt-[calc(3.5rem+env(safe-area-inset-top))] pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pt-0 lg:pb-0">
           <PushPrompt />
-          {children}
+          {/* Telas de altura cheia (Conversas) ocupam só o que sobra; ver .app-content no globals.css */}
+          <div className="app-content flex-1 flex flex-col">{children}</div>
         </main>
       </div>
     </div>
