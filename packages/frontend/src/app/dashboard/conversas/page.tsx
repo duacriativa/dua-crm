@@ -613,6 +613,7 @@ function ConversasInner() {
 
   const [aiState, setAiState] = useState<AiState | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiConfirm, setAiConfirm] = useState(false);
   const fetchAi = useCallback(async (convId: string) => {
     try {
       const res = await authFetch(`${API_URL}/api/v1/ai-agent/conversations/${convId}`, { headers: authHeaders() });
@@ -621,10 +622,12 @@ function ConversasInner() {
       if (selectedRef.current?.id === convId) setAiState(data);
     } catch { /* mantém o último estado */ }
   }, []);
-  const toggleAi = async () => {
+  const toggleAi = async (confirmed = false) => {
     if (!selected || aiBusy) return;
     const turnOn = !aiState?.active;
-    if (turnOn && !confirm("A IA vai responder este contato sozinha, seguindo o roteiro do Agente de IA. Ela para quando alguém da equipe escrever ou quando chamar a equipe. Ligar?")) return;
+    // Ligar pede confirmação na janela do CRM; desligar é direto
+    if (turnOn && !confirmed) { setAiConfirm(true); return; }
+    setAiConfirm(false);
     setAiBusy(true);
     try {
       const res = await authFetch(`${API_URL}/api/v1/ai-agent/conversations/${selected.id}`, {
@@ -1418,7 +1421,7 @@ function ConversasInner() {
         <div className="flex items-center gap-1.5">
           {/* IA respondendo sozinha nesta conversa */}
           {aiState && !(selected.externalId || "").endsWith("@g.us") && (
-            <button onClick={toggleAi} disabled={aiBusy} aria-pressed={aiState.active}
+            <button onClick={() => toggleAi()} disabled={aiBusy} aria-pressed={aiState.active}
               title={aiState.active ? "A IA está respondendo esta conversa. Clique para parar." : "Ligar a IA para responder esta conversa sozinha"}
               className={`text-xs px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1 disabled:opacity-60 ${aiState.active ? "bg-brand-600 text-white hover:bg-brand-700" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
               <Sparkles className="w-3.5 h-3.5" />{aiState.active ? <>IA<span className="hidden xl:inline"> atendendo</span></> : "IA"}
@@ -1680,7 +1683,7 @@ function ConversasInner() {
           <div className="mb-2 flex items-center gap-2 px-3 py-2 rounded-xl bg-brand-50 border border-brand-200 text-xs text-brand-800">
             <Sparkles className="w-3.5 h-3.5 shrink-0 text-brand-600" />
             <span className="flex-1 min-w-0">A IA está respondendo esta conversa. Se você escrever, ela para.</span>
-            <button onClick={toggleAi} disabled={aiBusy} className="shrink-0 font-semibold text-brand-700 hover:underline disabled:opacity-60">Parar</button>
+            <button onClick={() => toggleAi()} disabled={aiBusy} className="shrink-0 font-semibold text-brand-700 hover:underline disabled:opacity-60">Parar</button>
           </div>
         )}
         {suggestion !== null && (
@@ -2048,6 +2051,36 @@ function ConversasInner() {
           {mobileView === "list" && ConvList}
           {mobileView === "chat" && ChatPanel}
           {mobileView === "info" && InfoPanel}
+        </div>
+      )}
+
+      {/* Confirmar: IA responde sozinha nesta conversa */}
+      {aiConfirm && selected && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center sm:p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setAiConfirm(false); }}
+          onKeyDown={(e) => { if (e.key === "Escape") setAiConfirm(false); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="ai-confirm-title"
+            className="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl shadow-2xl p-6">
+            <div className="w-12 h-12 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <h2 id="ai-confirm-title" className="mt-4 text-base font-bold text-gray-900">
+              Ligar a IA com {selected.contact?.name?.split(" ")[0] || "este contato"}?
+            </h2>
+            <p className="mt-1 text-sm text-gray-500">Ela responde sozinha nesta conversa, seguindo o roteiro e a base do Agente de IA.</p>
+            <ul className="mt-4 space-y-2.5 text-sm text-gray-700">
+              <li className="flex gap-2.5"><Clock className="w-4 h-4 mt-0.5 text-brand-500 shrink-0" />Responde em poucos segundos, em mensagens curtas.</li>
+              <li className="flex gap-2.5"><X className="w-4 h-4 mt-0.5 text-brand-500 shrink-0" />Para na hora quando alguém da equipe escrever.</li>
+              <li className="flex gap-2.5"><StickyNote className="w-4 h-4 mt-0.5 text-brand-500 shrink-0" />Quando precisar da equipe, sai e deixa uma nota com o resumo.</li>
+            </ul>
+            <div className="mt-6 flex gap-2">
+              <button onClick={() => setAiConfirm(false)} className="flex-1 px-4 py-2.5 rounded-full text-sm font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200">Cancelar</button>
+              <button autoFocus onClick={() => toggleAi(true)} disabled={aiBusy}
+                className="flex-1 px-4 py-2.5 rounded-full text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5">
+                <Sparkles className="w-4 h-4" />Ligar a IA
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
