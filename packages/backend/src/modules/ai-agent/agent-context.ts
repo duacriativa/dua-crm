@@ -10,6 +10,39 @@ export interface AgentConfig {
   instructions: string;  // roteiro: o que perguntar, quando chamar a equipe
   channels: { whatsapp: ChannelMode; instagram: ChannelMode };
   model: AgentModel;     // Haiku (barato) ou Sonnet (mais caro)
+  followUp: FollowUpConfig; // lembrete quando o cliente para de responder
+}
+
+export interface FollowUpConfig {
+  enabled: boolean;
+  firstMinutes: number; // 1º lembrete: minutos depois da última mensagem da IA
+  secondHours: number;  // 2º lembrete: horas depois do 1º (sempre dentro das 24h do WhatsApp)
+}
+
+export const DEFAULT_FOLLOW_UP: FollowUpConfig = { enabled: true, firstMinutes: 30, secondHours: 20 };
+/** Janela do WhatsApp/Instagram: depois de 24h sem mensagem do cliente só vai template. Margem de 30 min. */
+const WINDOW_MS = 23.5 * 3600_000;
+
+/**
+ * Qual lembrete mandar agora (1, 2 ou nenhum). Só quando a última mensagem é da IA,
+ * no máximo 2 por silêncio, e sempre dentro da janela de 24h desde a última mensagem do cliente.
+ */
+export function followUpDue(p: {
+  now: number; cfg: FollowUpConfig; lastIsAi: boolean; lastAt: number; lastInboundAt: number | null; nudges: number;
+}): 1 | 2 | null {
+  if (!p.cfg.enabled || !p.lastIsAi || p.lastInboundAt === null || p.nudges >= 2) return null;
+  const sinceClient = p.now - p.lastInboundAt;
+  if (sinceClient >= WINDOW_MS) return null;
+  const silence = p.now - p.lastAt;
+  if (p.nudges === 0) return silence >= p.cfg.firstMinutes * 60_000 ? 1 : null;
+  // 2º: depois do tempo escolhido ou, se ele passaria da janela, logo antes dela fechar
+  return silence >= p.cfg.secondHours * 3600_000 || sinceClient >= WINDOW_MS - 30 * 60_000 ? 2 : null;
+}
+
+/** Lembretes só entre 8h e 21h (Brasília, UTC-3). */
+export function followUpHourOk(now: number): boolean {
+  const h = new Date(now - 3 * 3600_000).getUTCHours();
+  return h >= 8 && h < 21;
 }
 
 export const DEFAULT_INSTRUCTIONS = [
@@ -59,6 +92,7 @@ export const DEFAULT_CONFIG: AgentConfig = {
   instructions: DEFAULT_INSTRUCTIONS,
   channels: { whatsapp: 'off', instagram: 'off' },
   model: 'claude-haiku-5-5',
+  followUp: DEFAULT_FOLLOW_UP,
 };
 
 export const configKey = (tenantId: string) => `ai-agent:${tenantId}`;
@@ -101,7 +135,11 @@ export async function loadAgentConfig(prisma: PrismaService, tenantId: string): 
   try {
     const saved = JSON.parse(row.value);
     const model = AGENT_MODELS.includes(saved.model) ? saved.model : DEFAULT_CONFIG.model;
-    return { ...DEFAULT_CONFIG, ...saved, model, instructions: currentInstructions(saved.instructions), channels: { ...DEFAULT_CONFIG.channels, ...(saved.channels ?? {}) } };
+    return {
+      ...DEFAULT_CONFIG, ...saved, model, instructions: currentInstructions(saved.instructions),
+      channels: { ...DEFAULT_CONFIG.channels, ...(saved.channels ?? {}) },
+      followUp: { ...DEFAULT_FOLLOW_UP, ...(saved.followUp ?? {}) },
+    };
   } catch {
     return { ...DEFAULT_CONFIG, channels: { ...DEFAULT_CONFIG.channels } };
   }
@@ -163,6 +201,9 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
 
 /** senderName das mensagens que a IA mandou (para saber quem falou e não confundir com a equipe). */
 export const AI_SENDER = 'IA';
+/** Lembrete da IA quando o cliente some (mesma IA; o nome separa para contar os lembretes). */
+export const AI_FOLLOWUP_SENDER = 'IA·lembrete';
+export const isAiSender = (name?: string | null) => name === AI_SENDER || name === AI_FOLLOWUP_SENDER;
 
 /** Separa a resposta da IA em balões e vê se ela pediu a equipe. */
 export function parseAgentReply(text: string): { bubbles: string[]; handoff: boolean; unknown: boolean } {
@@ -188,7 +229,7 @@ interface TranscriptMessage {
 /** Conversa em texto para a IA: Cliente, a própria IA (pelo nome dela) e a Equipe. */
 export function buildTranscript(msgs: TranscriptMessage[], agentName: string): string {
   return msgs.map((m) => {
-    const who = m.direction === 'INBOUND' ? 'Cliente' : m.senderName === AI_SENDER ? agentName : 'Equipe da Dua';
+    const who = m.direction === 'INBOUND' ? 'Cliente' : isAiSender(m.senderName) ? agentName : 'Equipe da Dua';
     const text = m.type === 'TEXT' ? (m.content ?? '')
       : m.transcription ? `[áudio] ${m.transcription}`
       : m.type === 'AUDIO' ? '[mandou um áudio]'

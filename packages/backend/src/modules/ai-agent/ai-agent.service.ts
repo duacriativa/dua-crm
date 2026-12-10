@@ -43,6 +43,14 @@ export class AiAgentService {
       if (!AGENT_MODELS.includes(body.model)) throw new BadRequestException('Modelo inválido.');
       next.model = body.model;
     }
+    if (body.followUp) {
+      const f = body.followUp;
+      next.followUp = {
+        enabled: typeof f.enabled === 'boolean' ? f.enabled : next.followUp.enabled,
+        firstMinutes: Number.isFinite(f.firstMinutes) ? Math.min(Math.max(Math.round(f.firstMinutes), 10), 720) : next.followUp.firstMinutes,
+        secondHours: Number.isFinite(f.secondHours) ? Math.min(Math.max(Math.round(f.secondHours), 1), 23) : next.followUp.secondHours,
+      };
+    }
     if (body.channels) {
       for (const k of ['whatsapp', 'instagram'] as const) {
         const m = body.channels[k];

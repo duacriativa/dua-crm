@@ -1,11 +1,12 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { PrismaService } from '../../prisma/prisma.service';
 import { WhatsAppCloudService } from '../whatsapp-cloud/whatsapp-cloud.service';
 import { InstagramService } from '../instagram/instagram.service';
 import { NotifyService } from '../notifications/notify.service';
 import {
-  AI_SENDER, buildAgentSystem, buildTranscript, loadAgentConfig, loadKnowledgeText, parseAgentReply, typingDelayMs,
+  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, buildTranscript, followUpDue, followUpHourOk, isAiSender,
+  loadAgentConfig, loadKnowledgeText, parseAgentReply, typingDelayMs,
 } from './agent-context';
 import { callAgent, recordUsage } from './agent-llm';
 import { recordGap } from './gaps';
@@ -15,6 +16,8 @@ const DEBOUNCE_MS = 8_000;
 /** Respostas da IA por conversa antes de parar e chamar a equipe (proteção contra loop). */
 const MAX_REPLIES = 25;
 const BOT_ACTIVE = ['RUNNING', 'WAITING_REPLY'];
+/** De quanto em quanto tempo procura conversas em que o cliente sumiu. */
+const FOLLOW_UP_TICK_MS = 2 * 60_000;
 
 type StopReason = 'human' | 'handoff' | 'manual' | 'limit' | 'error';
 
@@ -25,8 +28,9 @@ interface InboundEvent { tenantId: string; conversationId: string }
  * Para quando alguém da equipe escreve, quando ela chama a equipe ou quando é desligada.
  */
 @Injectable()
-export class AiAutoReplyService implements OnModuleDestroy {
+export class AiAutoReplyService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('IA');
+  private followUpTimer?: NodeJS.Timeout;
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly busy = new Set<string>();
   private readonly again = new Set<string>();
@@ -38,8 +42,90 @@ export class AiAutoReplyService implements OnModuleDestroy {
     private readonly notify: NotifyService,
   ) {}
 
+  onModuleInit() {
+    this.followUpTimer = setInterval(() => void this.checkFollowUps(), FOLLOW_UP_TICK_MS);
+  }
+
   onModuleDestroy() {
     for (const t of this.timers.values()) clearTimeout(t);
+    if (this.followUpTimer) clearInterval(this.followUpTimer);
+  }
+
+  // ─── Lembrete quando o cliente some ────────────────────────────────────────
+
+  private async checkFollowUps() {
+    const now = Date.now();
+    if (!followUpHourOk(now)) return;
+    try {
+      const rows = await this.prisma.aiConversation.findMany({ where: { active: true }, select: { conversationId: true, tenantId: true } });
+      const cfgs = new Map<string, Awaited<ReturnType<typeof loadAgentConfig>>>();
+      for (const row of rows) {
+        if (this.busy.has(row.conversationId) || this.timers.has(row.conversationId)) continue;
+        if (!cfgs.has(row.tenantId)) cfgs.set(row.tenantId, await loadAgentConfig(this.prisma, row.tenantId));
+        const cfg = cfgs.get(row.tenantId)!.followUp;
+        if (!cfg.enabled) continue;
+        const [last, lastIn] = await Promise.all([
+          this.prisma.message.findFirst({ where: { conversationId: row.conversationId }, orderBy: { sentAt: 'desc' }, select: { direction: true, senderName: true, sentAt: true } }),
+          this.prisma.message.findFirst({ where: { conversationId: row.conversationId, direction: 'INBOUND' }, orderBy: { sentAt: 'desc' }, select: { sentAt: true } }),
+        ]);
+        if (!last) continue;
+        const nudges = lastIn
+          ? await this.prisma.message.count({ where: { conversationId: row.conversationId, senderName: AI_FOLLOWUP_SENDER, sentAt: { gt: lastIn.sentAt } } })
+          : 0;
+        const due = followUpDue({
+          now, cfg, nudges,
+          lastIsAi: last.direction === 'OUTBOUND' && isAiSender(last.senderName),
+          lastAt: last.sentAt.getTime(),
+          lastInboundAt: lastIn ? lastIn.sentAt.getTime() : null,
+        });
+        if (!due) continue;
+        this.busy.add(row.conversationId);
+        try {
+          await this.sendFollowUp(row.conversationId, due);
+        } catch (err: any) {
+          this.logger.error(`Lembrete na conversa ${row.conversationId}: ${err.message}`);
+        } finally {
+          this.busy.delete(row.conversationId);
+          if (this.again.delete(row.conversationId)) this.schedule(row.conversationId, 1_000);
+        }
+      }
+    } catch (err: any) {
+      this.logger.error(`Falha ao procurar lembretes: ${err.message}`);
+    }
+  }
+
+  private async sendFollowUp(conversationId: string, which: 1 | 2) {
+    const conv = await this.prisma.conversation.findUnique({ where: { id: conversationId }, include: { contact: true } });
+    if (!conv || conv.status === 'RESOLVED' || conv.status === 'ARCHIVED') return;
+    const recent = (await this.prisma.message.findMany({
+      where: { conversationId }, orderBy: { sentAt: 'desc' }, take: 30,
+      select: { direction: true, type: true, content: true, transcription: true, senderName: true },
+    })).reverse();
+    const [config, knowledge] = await Promise.all([loadAgentConfig(this.prisma, conv.tenantId), loadKnowledgeText(this.prisma, conv.tenantId)]);
+    const ask = which === 1
+      ? 'O cliente parou de responder faz um tempinho. Escreva UMA mensagem curta (um balão só) puxando a conversa de volta, de leve e sem cobrar: pergunte se ainda tá por aí ou retome a última pergunta de outro jeito, mais fácil de responder. Não repita a mesma frase.'
+      : 'O cliente não respondeu nem o lembrete anterior. Escreva UMA última mensagem curta (um balão só), bem leve, deixando a porta aberta (ex.: se agora não for o momento, é só chamar aqui quando quiser). Não insista, não repita perguntas.';
+    const { text, usage } = await callAgent({
+      model: config.model,
+      system: buildAgentSystem(config, knowledge, { chat: true }),
+      prompt: `Conversa até agora:
+${buildTranscript(recent, config.name)}
+
+${ask} Responda só com o texto do balão.`,
+    });
+    await recordUsage(this.prisma, conv.tenantId, 'reply', usage);
+    const bubble = parseAgentReply(text).bubbles[0];
+    if (!bubble) return;
+    // Pode ter mudado enquanto a IA escrevia
+    const [still, last] = await Promise.all([
+      this.prisma.aiConversation.findUnique({ where: { conversationId }, select: { active: true } }),
+      this.prisma.message.findFirst({ where: { conversationId }, orderBy: { sentAt: 'desc' }, select: { direction: true } }),
+    ]);
+    if (!still?.active || last?.direction !== 'OUTBOUND') return;
+    if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
+    await new Promise((r) => setTimeout(r, typingDelayMs(bubble)));
+    await this.send(conv, bubble, AI_FOLLOWUP_SENDER);
+    this.logger.log(`Conversa ${conversationId}: lembrete ${which} enviado`);
   }
 
   // ─── Ligar e desligar por conversa ─────────────────────────────────────────
@@ -206,6 +292,7 @@ export class AiAutoReplyService implements OnModuleDestroy {
   private async send(
     conv: { id: string; tenantId: string; channel: string; externalId: string | null; contact: { phone: string | null; instagramId: string | null } },
     text: string,
+    senderName: string = AI_SENDER,
   ) {
     let externalId: string | null;
     if (conv.channel === 'INSTAGRAM') {
@@ -217,7 +304,7 @@ export class AiAutoReplyService implements OnModuleDestroy {
       ({ externalId } = await this.cloud.sendText(conv.tenantId, to, text));
     }
     await this.prisma.message.create({
-      data: { conversationId: conv.id, direction: 'OUTBOUND', type: 'TEXT', content: text, sentAt: new Date(), externalId, senderName: AI_SENDER },
+      data: { conversationId: conv.id, direction: 'OUTBOUND', type: 'TEXT', content: text, sentAt: new Date(), externalId, senderName },
     });
     await this.prisma.conversation.update({ where: { id: conv.id }, data: { updatedAt: new Date() } });
   }
