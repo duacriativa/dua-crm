@@ -67,6 +67,7 @@ import {
 import Link from "next/link";
 import { SendTemplateModal } from "@/components/whatsapp/templates";
 import { ContactFunnel } from "@/components/conversations/contact-funnel";
+import { playDing, soundEnabled, unlockAudio } from "@/lib/ding";
 
 const API_URL = "";
 
@@ -148,6 +149,8 @@ interface Conversation {
   id: string; channel: Channel; status: ConversationStatus;
   externalId: string; createdAt: string; updatedAt: string;
   contact: Contact; lastMessage?: string; unreadCount?: number; profilePicUrl?: string | null;
+  /** Desde quando o cliente espera resposta (null = a última mensagem é nossa) */
+  waitingSince?: string | null;
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -156,6 +159,21 @@ function getToken() {
 }
 function authHeaders() {
   return { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` };
+}
+// Etiquetas de urgência: cliente esperando resposta há 15 min ("Atenção") ou 1 h ("Atrasado")
+const URGENT_ATTENTION_MIN = 15;
+const URGENT_LATE_MIN = 60;
+function urgency(conv: Conversation) {
+  if (!conv.waitingSince || conv.status === "RESOLVED" || conv.status === "ARCHIVED" || conv.externalId?.endsWith("@g.us")) return null;
+  const min = (Date.now() - new Date(conv.waitingSince).getTime()) / 60000;
+  if (min >= URGENT_LATE_MIN) return { label: "Atrasado", cls: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400", min };
+  if (min >= URGENT_ATTENTION_MIN) return { label: "Atenção", cls: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400", min };
+  return null;
+}
+function waitLabel(min: number) {
+  if (min < 60) return `${Math.floor(min)}min`;
+  if (min < 1440) return `${Math.floor(min / 60)}h`;
+  return `${Math.floor(min / 1440)}d`;
 }
 function timeAgo(dateStr: string) {
   const diff = (Date.now() - new Date(dateStr).getTime()) / 1000;
@@ -193,6 +211,7 @@ const STATUS_ICON: Record<ConversationStatus, typeof Clock> = { OPEN: RotateCcw,
 const tabs: { label: string; value: string }[] = [
   { label: "Todas", value: "ALL" },
   { label: "Não lidas", value: "UNREAD" },
+  { label: "Esperando", value: "WAITING" },
   { label: "Abertas", value: "OPEN" },
   { label: "Aguardando", value: "IN_PROGRESS" },
   { label: "Concluídas", value: "RESOLVED" },
@@ -492,11 +511,54 @@ function ConversasInner() {
   };
   const phoneParamUsed = useRef(false);
 
+  // ── Som e contador no título quando chega mensagem de cliente ──────────────
+  const seenRef = useRef<Map<string, string> | null>(null);
+  const hiddenCountRef = useRef(0);
+  const notifyNewMessages = useCallback((list: Conversation[]) => {
+    const prev = seenRef.current;
+    const next = new Map<string, string>();
+    let fresh = 0;
+    for (const c of list) {
+      const key = `${c.waitingSince ?? ""}|${c.lastMessage ?? ""}`;
+      next.set(c.id, key);
+      if (!prev || !c.waitingSince) continue; // 1ª carga não toca
+      const old = prev.get(c.id);
+      const isNew = old === undefined ? Date.now() - new Date(c.waitingSince).getTime() < 30_000 : old !== key;
+      if (!isNew) continue;
+      if (selectedRef.current?.id === c.id && !document.hidden) continue; // conversa aberta na tela
+      fresh++;
+    }
+    seenRef.current = prev ? new Map([...prev, ...next]) : next;
+    if (!fresh) return;
+    if (soundEnabled()) playDing();
+    if (document.hidden) {
+      hiddenCountRef.current += fresh;
+      document.title = `(${hiddenCountRef.current}) ${document.title.replace(/^\(\d+\) /, "")}`;
+    }
+  }, []);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.hidden) return;
+      hiddenCountRef.current = 0;
+      document.title = document.title.replace(/^\(\d+\) /, "");
+    };
+    const unlock = () => unlockAudio();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
   // ── Busca lista de conversas ──────────────────────────────────────────────
   const fetchConversations = useCallback(async () => {
     try {
       const params = new URLSearchParams();
       if (activeTab === "UNREAD") params.set("unread", "1");
+      else if (activeTab === "WAITING") params.set("waiting", "1");
       else if (activeTab !== "ALL") params.set("status", activeTab);
       if (search) params.set("search", search);
       if (channelFilter) params.set("channel", channelFilter);
@@ -506,6 +568,7 @@ function ConversasInner() {
       const res = await authFetch(`${API_URL}/api/v1/conversations?${params}`, { headers: authHeaders() });
       if (!res.ok) return;
       const data = await res.json();
+      notifyNewMessages(data.conversations ?? []);
       setConversations(data.conversations ?? []);
       setUnreadTotal(data.unreadTotal ?? 0);
     } catch {
@@ -513,7 +576,7 @@ function ConversasInner() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, search, channelFilter, sortOrder]);
+  }, [activeTab, search, channelFilter, sortOrder, notifyNewMessages]);
 
   useEffect(() => {
     setLoading(true);
@@ -1199,7 +1262,9 @@ function ConversasInner() {
     if (!res.ok) { alert("Não foi possível mudar o status da conversa."); return; }
     setSelected((prev) => prev ? { ...prev, status } : prev);
     // Sai da aba atual se não pertence mais a ela ("Todas" não mostra ignoradas)
-    const fits = activeTab === "ALL" ? status !== "ARCHIVED" : activeTab === status;
+    const fits = activeTab === "ALL" ? status !== "ARCHIVED"
+      : activeTab === "WAITING" ? status === "OPEN" || status === "IN_PROGRESS"
+      : activeTab === status;
     setConversations((prev) => fits
       ? prev.map((c) => c.id === selected.id ? { ...c, status } : c)
       : prev.filter((c) => c.id !== selected.id));
@@ -1384,6 +1449,14 @@ function ConversasInner() {
                 </div>
                 <div className="flex items-center gap-1 mt-0.5">
                   <p className="text-xs text-gray-500 truncate flex-1">{conv.lastMessage ?? "Sem mensagens"}</p>
+                  {(() => {
+                    const u = urgency(conv);
+                    return u ? (
+                      <span title={`Cliente esperando resposta há ${waitLabel(u.min)}`} className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${u.cls}`}>
+                        {u.label}
+                      </span>
+                    ) : null;
+                  })()}
                   {(conv.unreadCount || 0) > 0 && (
                     <span className="bg-brand-600 text-white text-[10px] font-bold rounded-full px-1.5 py-0.5 min-w-[18px] text-center shrink-0">{conv.unreadCount}</span>
                   )}
