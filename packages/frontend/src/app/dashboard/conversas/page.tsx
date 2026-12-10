@@ -62,7 +62,7 @@ import {
   Smile, Paperclip, MessageCircle, Instagram, Circle,
   ArrowLeft, RefreshCw, Plus, X, Trash2, AlertCircle, Sparkles, FileText, StickyNote,
   Mail, BadgeCheck, Megaphone, EyeOff, RotateCcw, Mic, Square,
-  PanelRightClose, PanelRightOpen, ListFilter, ChevronDown, ChevronRight, ChevronLeft, ArrowDownUp, Layers,
+  PanelRightClose, PanelRightOpen, ListFilter, ChevronDown, ChevronRight, ChevronLeft, ArrowDownUp, Layers, PenLine,
 } from "lucide-react";
 import Link from "next/link";
 import { SendTemplateModal } from "@/components/whatsapp/templates";
@@ -1654,7 +1654,7 @@ function ConversasInner() {
           </div>
         )}
         {suggestion === null && (
-          <div className="flex items-center gap-1 mb-2 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-1 mb-2 text-xs font-semibold">
             <button onClick={() => setNoteMode(false)}
               className={`flex items-center gap-1 px-3 py-1 rounded-full ${!noteMode ? "bg-brand-50 text-brand-700 border border-brand-200" : "text-gray-500 hover:bg-gray-100 border border-transparent"}`}>
               <MessageCircle className="w-3.5 h-3.5" />Mensagem
@@ -1664,8 +1664,21 @@ function ConversasInner() {
               className={`flex items-center gap-1 px-3 py-1 rounded-full ${noteMode ? "bg-amber-50 text-amber-800 border border-amber-200" : "text-gray-500 hover:bg-gray-100 border border-transparent"}`}>
               <StickyNote className="w-3.5 h-3.5" />Nota interna
             </button>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+            {/* Assinatura: fica aqui em cima (como no Dobrei) para a caixa de texto ter a largura toda */}
+            <label title="Assinatura: nome que aparece em negrito acima da mensagem"
+              className="relative flex items-center gap-1 pl-2.5 pr-1 py-1 text-gray-600 rounded-full hover:bg-gray-100 cursor-pointer">
+              <PenLine className="w-3.5 h-3.5 shrink-0" />
+              <select value={signature} onChange={(e) => handleSignatureChange(e.target.value)} aria-label="Assinatura"
+                className="max-w-[120px] bg-transparent text-xs font-semibold text-gray-700 truncate cursor-pointer focus:outline-none">
+                <option value="">Sem assinatura</option>
+                {signatures.map((s) => <option key={s} value={s}>{s}</option>)}
+                <option value="__add">+ Novo nome…</option>
+                {signature && <option value="__remove">Remover "{signature}"</option>}
+              </select>
+            </label>
             {noteMode && (
-              <label className="ml-auto flex items-center gap-1 font-normal text-gray-500">
+              <label className="flex items-center gap-1 font-normal text-gray-500">
                 Para:
                 <select value={noteRecipient} onChange={(e) => setNoteRecipient(e.target.value)}
                   title="Escolha um colega para avisar no celular dele. O cliente não vê."
@@ -1675,6 +1688,15 @@ function ConversasInner() {
                 </select>
               </label>
             )}
+            {!noteMode && !isInstagram && <button onClick={() => setShowTemplate(true)} title="Enviar um template aprovado pela Meta"
+              className="flex items-center gap-1 px-2.5 py-1 text-gray-600 bg-gray-50 border border-gray-200 rounded-full hover:bg-gray-100">
+              <FileText className="w-3.5 h-3.5" />Template
+            </button>}
+            {!noteMode && <button onClick={() => requestSuggestion()} title="A IA lê a conversa e sugere uma resposta (usa o que você já digitou)"
+              className="flex items-center gap-1 px-2.5 py-1 text-brand-700 bg-brand-50 border border-brand-200 rounded-full hover:bg-brand-100">
+              <Sparkles className="w-3.5 h-3.5" />Sugerir resposta
+            </button>}
+            </div>
           </div>
         )}
         {!noteMode && isInstagram && windowClosed && (messages.length > 0 || !loadingMsgs) ? (
@@ -1701,18 +1723,6 @@ function ConversasInner() {
           <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 mb-1.5">
             Fora das 24h: a resposta vai com a tag de atendimento humano do Instagram (vale até 7 dias depois da última mensagem do contato).
           </p>
-        )}
-        {suggestion === null && !noteMode && (
-          <div className="flex justify-end gap-1.5 mb-1.5">
-            {!isInstagram && <button onClick={() => setShowTemplate(true)} title="Enviar um template aprovado pela Meta"
-              className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-gray-600 bg-gray-50 border border-gray-200 rounded-full hover:bg-gray-100">
-              <FileText className="w-3.5 h-3.5" />Template
-            </button>}
-            <button onClick={() => requestSuggestion()} title="A IA lê a conversa e sugere uma resposta (usa o que você já digitou)"
-              className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-200 rounded-full hover:bg-brand-100">
-              <Sparkles className="w-3.5 h-3.5" />Sugerir resposta
-            </button>
-          </div>
         )}
         {pendingFile && !noteMode && (
           <div className="flex items-center gap-3 mb-2 p-2 pr-3 bg-gray-50 border border-gray-200 rounded-2xl">
@@ -1777,13 +1787,6 @@ function ConversasInner() {
               </div>
             )}
           </div>
-          <select value={signature} onChange={(e) => handleSignatureChange(e.target.value)} title="Assinatura"
-            className="max-w-[130px] h-[42px] bg-gray-50 border border-gray-200 rounded-2xl px-3 text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-brand-500">
-            <option value="">Sem assinatura</option>
-            {signatures.map((s) => <option key={s} value={s}>{s}</option>)}
-            <option value="__add">+ Novo nome…</option>
-            {signature && <option value="__remove">Remover "{signature}"</option>}
-          </select>
           </>)}
           {recording ? (
             <div className="flex-1 min-w-0 flex items-center gap-3 h-[42px] bg-red-50 border border-red-200 rounded-2xl px-4 text-sm text-red-700">
@@ -1804,7 +1807,7 @@ function ConversasInner() {
           ) : (
           <textarea value={newMessage} onChange={handleMessageChange} onKeyDown={handleKeyDown} onPaste={handlePaste}
             placeholder={noteMode ? (noteRecipient ? `Mensagem para ${noteRecipient}: o cliente não vê` : "Nota interna: só a equipe vê, não vai para o WhatsApp") : pendingFile ? "Adicione uma legenda..." : replyingTo ? "Digite sua resposta..." : "Digite uma mensagem..."}
-            ref={textareaRef} data-autogrow rows={1} className={`flex-1 resize-none text-gray-900 placeholder:text-muted-foreground border rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 max-h-60 overflow-y-auto ${noteMode ? "bg-amber-50 border-amber-200 focus:ring-amber-400" : "bg-gray-50 border-gray-200 focus:ring-brand-500"}`} style={{ minHeight: "42px" }} />
+            ref={textareaRef} data-autogrow rows={1} className={`flex-1 min-w-0 resize-none text-gray-900 placeholder:text-muted-foreground border rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 max-h-60 overflow-y-auto ${noteMode ? "bg-amber-50 border-amber-200 focus:ring-amber-400" : "bg-gray-50 border-gray-200 focus:ring-brand-500"}`} style={{ minHeight: "42px" }} />
           )}
           {noteMode ? (
             <button onClick={saveNote} disabled={!newMessage.trim() || savingNote} title={noteRecipient ? `Avisar ${noteRecipient}` : "Salvar nota"}
