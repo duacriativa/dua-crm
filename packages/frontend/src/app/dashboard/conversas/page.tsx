@@ -1030,8 +1030,18 @@ function ConversasInner() {
     if (res.ok) setNotes((prev) => prev.filter((n) => n.id !== note.id));
   };
 
+  // "digitando…" para o cliente enquanto alguém da equipe escreve (WhatsApp oficial; no máximo a cada 20 s)
+  const noteModeRef = useRef(noteMode);
+  noteModeRef.current = noteMode;
+  const typingSentRef = useRef({ id: "", at: 0 });
   const handleMessageChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setNewMessage(e.target.value);
+    const conv = selectedRef.current;
+    if (!conv || conv.channel !== "WHATSAPP" || noteModeRef.current || !e.target.value.trim()) return;
+    const last = typingSentRef.current;
+    if (last.id === conv.id && Date.now() - last.at < 20_000) return;
+    typingSentRef.current = { id: conv.id, at: Date.now() };
+    authFetch(`${API_URL}/api/v1/conversations/${conv.id}/typing`, { method: "POST", headers: authHeaders() }).catch(() => {});
   }, []);
 
   const COMMON_EMOJIS = [

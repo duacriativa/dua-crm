@@ -91,6 +91,12 @@ export class ConversationsController {
   }
 
   /** POST /conversations/:id/messages — envia mensagem */
+  /** POST /conversations/:id/typing — mostra "digitando…" para o cliente enquanto a equipe escreve */
+  @Post(':id/typing')
+  typing(@Request() req: any, @Param('id') id: string) {
+    return this.conversationsService.typing(req.user.tenantId, id);
+  }
+
   @Post(':id/messages')
   sendMessage(
     @Request() req: any,
