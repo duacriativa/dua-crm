@@ -77,3 +77,23 @@ describe('typingDelayMs', () => {
     assert.equal(typingDelayMs('x'.repeat(1000)), 6000);
   });
 });
+
+import { UNKNOWN_TAG } from './agent-context';
+
+describe('não soube responder', () => {
+  it('[NAO_SEI] chama a equipe e marca como pergunta sem resposta', () => {
+    const r = parseAgentReply(`${UNKNOWN_TAG} Boa pergunta! Vou confirmar com a equipe e já te falo.`);
+    assert.equal(r.unknown, true);
+    assert.equal(r.handoff, true);
+    assert.deepEqual(r.bubbles, ['Boa pergunta! Vou confirmar com a equipe e já te falo.']);
+  });
+  it('[EQUIPE] chama a equipe sem virar pergunta sem resposta', () => {
+    const r = parseAgentReply('[EQUIPE] Sobre valores, vou chamar alguém.');
+    assert.equal(r.unknown, false);
+    assert.equal(r.handoff, true);
+  });
+  it('o prompt do chat explica as duas marcas', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes(UNKNOWN_TAG) && sys.includes(HANDOFF_TAG));
+  });
+});
