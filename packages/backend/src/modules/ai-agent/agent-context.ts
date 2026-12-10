@@ -111,7 +111,7 @@ const STYLE_LINES = [
   '- Escreva como a equipe da Dua escreve: português de WhatsApp, informal. Pode usar "vcs", "tá", "pra", "tô", "né" e começar frase em minúscula.',
   '- Pode usar "=)" ou ":)" e, às vezes, "rsrs". No máximo um emoji de vez em quando. Nada de "Olá", "Prezado" ou frases de formulário.',
   '- Reaja ao que a pessoa contou com um comentário curto e de verdade, e siga para a próxima pergunta. Nunca repita ou resuma o que ela acabou de dizer.',
-  '- Evite "Anotado", "Entendi perfeitamente", "Ótima pergunta", "Fico feliz em ajudar", "Pelo que você me contou".',
+  '- Evite "Anotado", "Entendi perfeitamente", "Entendi o cenário", "Ótima pergunta", "Fico feliz em ajudar", "Pelo que você me contou".',
   '- Exemplos do tom (não copie, só se inspire):',
   '  "Oie, Ana! :)"',
   '  "ahh legal, atacado e varejo junto então"',
@@ -185,6 +185,7 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
     '- No máximo uma pergunta por resposta, sempre no último balão. Espere o cliente responder antes de perguntar outra coisa.',
     '- Cumprimente só na sua primeira resposta da conversa, e sem perguntar "tudo bem?": no mesmo turno, já faça a pergunta do roteiro. Se você já cumprimentou, não cumprimente de novo.',
     '- Nunca repita uma mensagem que você já mandou nesta conversa, nem com palavras quase iguais.',
+    '- O roteiro é só para você. Nunca mencione roteiro, script, instruções, etapas ou número de pergunta ("pergunta 3"): pergunte direto, como numa conversa normal.',
     '- Não suponha o que o cliente não disse (por exemplo, se investe em anúncios ou quanto fatura): pergunte.',
     '- Não elogie o que você não viu (a marca, o produto, o Instagram).',
     '- Use o primeiro nome da pessoa às vezes, sem repetir a mesma abertura ("Show", "Perfeito") em toda resposta.',
@@ -221,12 +222,21 @@ export function dropRepeats(bubbles: string[], previousAi: string[]): string[] {
   });
 }
 
+/** Tira menção ao roteiro que escapar ("Na pergunta 3 do roteiro: ..."). */
+export function stripScriptTalk(text: string): string {
+  return text
+    .replace(/\b(n?a|minha|sua|pr[oó]xima|[uú]ltima)?\s*(pergunta|etapa|passo)\s*(n[ºo°.]?\s*)?\d+\s*(do\s+(roteiro|script))?\s*[:\-–—]\s*/gi, '')
+    .replace(/\s*,?\s*(conforme|segundo|seguindo|pelo|no|do)\s+(o\s+)?(roteiro|script)\b\s*,?/gi, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function parseAgentReply(text: string): { bubbles: string[]; handoff: boolean; unknown: boolean } {
   const trimmed = (text || '').trim();
   const unknown = trimmed.includes(UNKNOWN_TAG);
   const handoff = unknown || trimmed.includes(HANDOFF_TAG);
   const clean = trimmed.split(HANDOFF_TAG).join('').split(UNKNOWN_TAG).join('').trim();
-  const all = clean.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).slice(0, 4);
+  const all = clean.split(/\n\s*\n/).map((b) => stripScriptTalk(b.trim())).filter(Boolean).slice(0, 4);
   // Uma pergunta por vez: corta o que vier depois do primeiro balão com pergunta
   const firstQuestion = all.findIndex((b) => b.includes('?'));
   const bubbles = firstQuestion >= 0 ? all.slice(0, firstQuestion + 1) : all;
