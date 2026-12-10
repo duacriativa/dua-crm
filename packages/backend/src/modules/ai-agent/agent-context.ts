@@ -1,0 +1,109 @@
+import type { PrismaService } from '../../prisma/prisma.service';
+import { AGENT_MODELS, type AgentModel } from './agent-llm';
+
+export type ChannelMode = 'off' | 'suggest' | 'auto';
+
+export interface AgentConfig {
+  name: string;          // nome que a IA usa na conversa
+  tone: 'proximo' | 'profissional' | 'descontraido';
+  revealAi: boolean;     // se perguntarem, diz que é IA (nunca nega)
+  instructions: string;  // roteiro: o que perguntar, quando chamar a equipe
+  channels: { whatsapp: ChannelMode; instagram: ChannelMode };
+  model: AgentModel;     // Haiku (barato) ou Sonnet (mais caro)
+}
+
+export const DEFAULT_INSTRUCTIONS = [
+  'Você faz o primeiro atendimento da Dua Criativa, como uma SDR: entende o cliente, qualifica e marca uma conversa com a equipe.',
+  'Qualifique com uma pergunta por vez, nesta ordem, pulando o que o cliente já disse:',
+  '1. Nome da pessoa e da marca.',
+  '2. Segmento (moda atacado, varejo, outro) e onde vende hoje (loja, site, Instagram, WhatsApp).',
+  '3. Quanto investe hoje em anúncios por mês, mais ou menos.',
+  '4. Qual o maior desafio hoje nas vendas ou no marketing.',
+  'Depois, repita o desafio com as palavras do cliente, pergunte se faz sentido e convide para uma conversa de 15 a 20 minutos com a equipe.',
+  'Chame a equipe quando o cliente pedir preço, proposta ou contrato, quando reclamar, ou quando você não souber responder.',
+].join('\n');
+
+export const DEFAULT_CONFIG: AgentConfig = {
+  name: 'Dua',
+  tone: 'proximo',
+  revealAi: true,
+  instructions: DEFAULT_INSTRUCTIONS,
+  channels: { whatsapp: 'off', instagram: 'off' },
+  model: 'claude-haiku-5-5',
+};
+
+export const configKey = (tenantId: string) => `ai-agent:${tenantId}`;
+
+const TONES: Record<AgentConfig['tone'], string> = {
+  proximo: 'Tom próximo e simpático, como uma pessoa da equipe conversando no WhatsApp.',
+  profissional: 'Tom profissional e direto, sem gírias.',
+  descontraido: 'Tom descontraído, leve, pode usar gírias comuns e um emoji de vez em quando.',
+};
+
+/** Marca que a IA põe no começo da resposta quando a conversa deve ir para a equipe. */
+export const HANDOFF_TAG = '[EQUIPE]';
+
+const MAX_KNOWLEDGE = 80_000;
+
+export async function loadAgentConfig(prisma: PrismaService, tenantId: string): Promise<AgentConfig> {
+  const row = await prisma.appSetting.findUnique({ where: { key: configKey(tenantId) } }).catch(() => null);
+  if (!row) return { ...DEFAULT_CONFIG, channels: { ...DEFAULT_CONFIG.channels } };
+  try {
+    const saved = JSON.parse(row.value);
+    const model = AGENT_MODELS.includes(saved.model) ? saved.model : DEFAULT_CONFIG.model;
+    return { ...DEFAULT_CONFIG, ...saved, model, channels: { ...DEFAULT_CONFIG.channels, ...(saved.channels ?? {}) } };
+  } catch {
+    return { ...DEFAULT_CONFIG, channels: { ...DEFAULT_CONFIG.channels } };
+  }
+}
+
+/** Texto da base de conhecimento para o prompt: perguntas e textos primeiro, depois páginas, até o limite. */
+export async function loadKnowledgeText(prisma: PrismaService, tenantId: string): Promise<string> {
+  const items = await prisma.aiKnowledge.findMany({
+    where: { tenantId, status: 'READY' },
+    orderBy: { createdAt: 'asc' },
+    select: { kind: true, title: true, content: true, url: true },
+  });
+  const order = { QA: 0, TEXT: 1, PAGE: 2, SITE: 3 } as Record<string, number>;
+  items.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+  let out = '';
+  for (const k of items) {
+    const head = k.kind === 'QA' ? `Pergunta: ${k.title}\nResposta:` : `## ${k.title}${k.url ? ` (${k.url})` : ''}`;
+    const block = `${head}\n${k.content.trim()}\n\n`;
+    if (out.length + block.length > MAX_KNOWLEDGE) {
+      out += block.slice(0, Math.max(0, MAX_KNOWLEDGE - out.length));
+      break;
+    }
+    out += block;
+  }
+  return out.trim();
+}
+
+/** Prompt de sistema do agente: quem é, como escreve, o roteiro e o que sabe. */
+export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: { chat: boolean }): string {
+  const lines = [
+    `Você se chama ${config.name} e atende pelo WhatsApp em nome da Dua Criativa, agência de marketing (tráfego pago Meta/Google/TikTok, social media, produção de conteúdo e shootings).`,
+    TONES[config.tone] ?? TONES.proximo,
+    config.revealAi
+      ? 'Não diga que é uma IA sem ninguém perguntar. Se perguntarem, diga com naturalidade que é a assistente virtual da Dua e que a equipe acompanha a conversa.'
+      : 'Não diga que é uma IA. Se perguntarem diretamente, não negue: diga que é da equipe de atendimento da Dua e siga a conversa.',
+    '',
+    'Como escrever:',
+    '- Mensagens curtas, como uma pessoa escreve no WhatsApp. Nada de textão, listas longas ou markdown.',
+    opts.chat
+      ? '- Responda em 1 a 3 balões curtos, separados por uma linha em branco.'
+      : '- Escreva uma única mensagem curta.',
+    '- Uma pergunta por vez.',
+    '- Use o primeiro nome da pessoa às vezes, sem repetir a mesma abertura ("Show", "Perfeito") em toda resposta.',
+    '- Não invente preços, prazos, links ou promessas. Use só o que está na conversa ou na base de conhecimento.',
+    '- Nunca peça nem passe senhas, códigos de verificação ou dados de cartão.',
+    opts.chat
+      ? `- Quando a conversa precisar da equipe (ver roteiro) ou você não souber responder, comece a resposta com ${HANDOFF_TAG} e diga ao cliente, de forma curta, que vai chamar alguém da equipe.`
+      : '- Se não souber responder, diga que vai verificar com a equipe.',
+    '',
+    'Roteiro:',
+    config.instructions.trim() || DEFAULT_INSTRUCTIONS,
+  ];
+  if (knowledge) lines.push('', 'Base de conhecimento (consulte para responder; não copie trechos longos):', knowledge);
+  return lines.join('\n');
+}
