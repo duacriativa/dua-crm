@@ -111,3 +111,24 @@ describe('uma pergunta por vez', () => {
     assert.equal(parseAgentReply('Perfeito.\n\nJá chamo alguém da equipe.').bubbles.length, 2);
   });
 });
+
+import { currentInstructions, DEFAULT_INSTRUCTIONS as NEW_DEFAULT } from './agent-context';
+
+describe('tom da equipe', () => {
+  it('o prompt traz o jeito de escrever da equipe e proíbe "Anotado"', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes('vcs') && sys.includes('Anotado') && sys.includes('Nunca repita'));
+  });
+  it('tom profissional não leva as gírias', () => {
+    const sys = buildAgentSystem({ ...DEFAULT_CONFIG, tone: 'profissional' }, '', { chat: true });
+    assert.ok(!sys.includes('rsrs'));
+  });
+  it('roteiro padrão antigo salvo vira o novo', () => {
+    const old = 'Você faz o primeiro atendimento da Dua Criativa, como uma SDR: entende o cliente, qualifica e marca uma conversa com a equipe.\nQualifique com uma pergunta por vez, nesta ordem, pulando o que o cliente já disse:\n1. Nome da pessoa e da marca.\n2. Segmento (moda atacado, varejo, outro) e onde vende hoje (loja, site, Instagram, WhatsApp).\n3. Quanto investe hoje em anúncios por mês, mais ou menos.\n4. Qual o maior desafio hoje nas vendas ou no marketing.\nDepois, repita o desafio com as palavras do cliente, pergunte se faz sentido e convide para uma conversa de 15 a 20 minutos com a equipe.\nChame a equipe quando o cliente pedir preço, proposta ou contrato, quando reclamar, ou quando você não souber responder.';
+    assert.equal(currentInstructions(old), NEW_DEFAULT);
+    assert.equal(currentInstructions(old.replace(/\n/g, '\r\n')), NEW_DEFAULT);
+  });
+  it('roteiro editado pela equipe fica como está', () => {
+    assert.equal(currentInstructions('meu roteiro'), 'meu roteiro');
+  });
+});
