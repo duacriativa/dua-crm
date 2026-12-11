@@ -59,7 +59,7 @@ export type BotReminder = { afterSeconds: number } & (
 
 export interface BotConditions { onlyPhones?: string[]; reminders?: BotReminder[]; giveUpSeconds?: number; stageId?: string }
 
-export interface BotStats { sessions: number; active: number; completed: number; failed: number; sent: number; replied: number; lastRunAt: string | null }
+export interface BotStats { sessions: number; active: number; completed: number; failed: number; sent: number; replied: number; lastRunAt: string | null; entered30d?: number }
 
 export interface Bot {
   id: string;

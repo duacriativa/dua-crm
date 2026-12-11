@@ -11,6 +11,7 @@ import { Bot, BotReminder, BotRun, BotStep, BotStepStat, BotStepStats, MEETING_S
 import {
   BotGraph, OutKind, deleteStep, flowLayout, insertStep, isLinear, landAt, linkKey, linkOf, outputsOf, removeButton, toGraph, toSteps, toStepsStable, withIds,
 } from "./bot-graph";
+import { TRIGGER_OPTIONS, triggerLabelOf } from "./bot-templates";
 import { NEW_STEP, RUN_STATUS, ReminderFields, STEP_META, Stage, StepFields, StepType, inp, stepSummary, stepTitle } from "./bot-fields";
 
 /*
@@ -177,8 +178,12 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
   const [giveUpSeconds, setGiveUpSeconds] = useState(bot.conditions?.giveUpSeconds);
   const [stageId, setStageId] = useState(bot.conditions?.stageId ?? "");
   const [activeOnSave, setActiveOnSave] = useState(bot.active);
-  const isMeetingBot = bot.trigger === "MEETING_SCHEDULED";
-  const isStageBot = bot.trigger === "LEAD_STAGE_ENTERED";
+  // Bot novo (ainda não salvo) e gatilho: dá para trocar enquanto ninguém está no meio do fluxo
+  const isNew = !bot.id;
+  const [trigger, setTrigger] = useState(bot.trigger);
+  const canChangeTrigger = bot.stats.active === 0;
+  const isMeetingBot = trigger === "MEETING_SCHEDULED";
+  const isStageBot = trigger === "LEAD_STAGE_ENTERED";
   const [templates, setTemplates] = useState<WaTemplate[]>([]);
   const [tplError, setTplError] = useState("");
   const [stages, setStages] = useState<Stage[]>([]);
@@ -199,6 +204,7 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
   useEffect(() => { reset(bot.actions); setActiveOnSave(bot.active); }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadRuns = useCallback(() => {
+    if (!bot.id) return;
     botsApi.runs(bot.id).then(setRuns).catch(() => {});
     botsApi.stepStats(bot.id).then(setStepStats).catch(() => {});
   }, [bot.id]);
@@ -242,6 +248,9 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
   // O que falta para ligar
   const missing = useMemo(() => {
     const list: { text: string; id?: string }[] = [];
+    if (!trigger) list.push({ text: "Escolha o que inicia o bot" });
+    if (trigger && !isMeetingBot && graph.nodes.some((n) => MEETING_STEP_TYPES.includes(n.type)))
+      list.push({ text: "Os passos de reunião só funcionam com o gatilho \"Reunião agendada\"" });
     if (isStageBot && !stageId) list.push({ text: "Escolha a etapa do funil que dispara o bot" });
     if (!graph.start) list.push({ text: "Adicione pelo menos um passo depois do gatilho" });
     for (const n of graph.nodes) {
@@ -249,7 +258,7 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
       if (m) list.push({ text: `${shortTitle(n)}: ${m}`, id: n.id });
     }
     return list;
-  }, [graph, stages, isStageBot, stageId]);
+  }, [graph, stages, isStageBot, isMeetingBot, stageId, trigger]);
   const complete = missing.length === 0;
 
   const goTo = (id: string) => {
@@ -295,6 +304,8 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
 
   const save = async () => {
     setError("");
+    if (!name.trim()) { setError("Dê um nome ao bot."); return; }
+    if (!trigger) { setError("Escolha o que inicia o bot antes de salvar."); return; }
     const willBeActive = activeOnSave && complete;
     let actions: BotStep[];
     try {
@@ -310,10 +321,18 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
     }
     setSaving(true);
     try {
-      await botsApi.update(bot.id, {
-        name, description, actions, active: willBeActive,
+      const body = {
+        name, description, actions, active: willBeActive, trigger,
         conditions: { onlyPhones: onlyPhones.split(/[\n,;]+/).map((p) => p.trim()).filter(Boolean), reminders, giveUpSeconds, ...(isStageBot && stageId ? { stageId } : {}) },
-      });
+      };
+      if (isNew) {
+        // Bot novo: cria e passa a editar o salvo
+        const created = await botsApi.create(body);
+        setDirty(false);
+        router.replace(`/dashboard/bots/editor?id=${created.id}`);
+        return;
+      }
+      await botsApi.update(bot.id, body);
       const fresh = await onSaved();
       reset(fresh?.actions ?? actions);
       setActiveOnSave(fresh?.active ?? willBeActive);
@@ -327,7 +346,7 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
 
   const runTest = async () => {
     setTestMsg("");
-    if (dirty) { setTestMsg("Salve antes de testar: o teste roda os passos salvos."); return; }
+    if (dirty || isNew) { setTestMsg("Salve antes de testar: o teste roda os passos salvos."); return; }
     try {
       await botsApi.test(bot.id, testPhone);
       setTestMsg("Teste iniciado: acompanhe a conversa no WhatsApp do CRM.");
@@ -413,15 +432,15 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
   };
 
   const sel = selected ? byId.get(selected) : undefined;
-  const triggerMissing = isStageBot && !stageId;
+  const triggerMissing = !trigger || (isStageBot && !stageId);
 
   return (
     <div className="fixed inset-0 z-40 bg-gray-50 overflow-y-auto text-gray-900">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-28">
         <button onClick={back} className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800"><ArrowLeft className="w-4 h-4" /> Bots</button>
         <div className="flex items-center gap-3 mt-2 flex-wrap">
-          <h1 className="text-2xl font-bold text-gray-900">Editar bot</h1>
-          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${bot.active ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>{bot.active ? "Ativo" : "Desligado"}</span>
+          <h1 className="text-2xl font-bold text-gray-900">{isNew ? "Novo bot" : "Editar bot"}</h1>
+          {!isNew && <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${bot.active ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>{bot.active ? "Ativo" : "Desligado"}</span>}
           {bot.stats.active > 0 && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand-50 text-brand-700">{bot.stats.active} agora no fluxo</span>}
         </div>
         <p className="text-sm text-gray-500 mt-1">O gatilho e o que acontece depois, de cima para baixo.</p>
@@ -431,7 +450,7 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
           <div className="space-y-4 lg:sticky lg:top-5">
             <div className="bg-white border border-gray-200 rounded-2xl p-4 space-y-3">
               <label className="block text-sm font-semibold text-gray-800">Nome do bot</label>
-              <input value={name} onChange={(e) => { setName(e.target.value); touch(); }} className={inp} />
+              <input value={name} onChange={(e) => { setName(e.target.value); touch(); }} placeholder="Ex.: Boas-vindas de quem preencheu o site" className={inp} />
               <div className="border border-gray-200 rounded-xl">
                 <button onClick={() => setDescOpen((v) => !v)} className="w-full flex items-center gap-2 px-3 py-2.5 text-left">
                   <span className="min-w-0 flex-1">
@@ -580,7 +599,20 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
                 <span className="w-9 h-9 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center shrink-0"><Zap className="w-4 h-4" /></span>
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Quando</p>
-                  <p className="text-sm font-semibold text-gray-900">{bot.triggerLabel}</p>
+                  {canChangeTrigger ? (
+                    <>
+                      <select value={trigger} onChange={(e) => { setTrigger(e.target.value); touch(); }}
+                        className={`${inp} mt-1 font-semibold`}>
+                        <option value="">Escolha o que inicia o bot…</option>
+                        {TRIGGER_OPTIONS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                      </select>
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        {TRIGGER_OPTIONS.find((t) => t.id === trigger)?.hint ?? "Só entra quem fizer o gatilho com o bot ligado."}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-sm font-semibold text-gray-900" title="Com gente no meio do fluxo, o gatilho não muda">{triggerLabelOf(trigger) || bot.triggerLabel}</p>
+                  )}
                   {isStageBot && (
                     <>
                       <select value={stageId} onChange={(e) => { setStageId(e.target.value); touch(); }} className={`${inp} mt-2`}>
@@ -627,9 +659,9 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
         {error && <p className="text-xs text-red-600 max-w-xs px-2" title={error}>{error}</p>}
         {dirty && !error && <span className="text-xs text-amber-600 px-2 whitespace-nowrap">Mudanças não salvas</span>}
         <button onClick={back} className="px-4 py-2 text-sm font-medium text-gray-700 rounded-xl hover:bg-gray-100">Cancelar</button>
-        <button onClick={save} disabled={saving || (!dirty && activeOnSave === bot.active)}
+        <button onClick={save} disabled={saving || (!isNew && !dirty && activeOnSave === bot.active)}
           className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-brand-600 rounded-xl hover:bg-brand-700 disabled:opacity-50">
-          {saving && <Loader2 className="w-4 h-4 animate-spin" />} Salvar bot
+          {saving && <Loader2 className="w-4 h-4 animate-spin" />} {activeOnSave && complete ? "Salvar bot" : "Salvar desligado"}
         </button>
       </div>
 
