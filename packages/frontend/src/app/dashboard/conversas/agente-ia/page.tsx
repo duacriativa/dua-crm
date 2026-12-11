@@ -55,7 +55,7 @@ const TONES: { value: Tone; label: string }[] = [
 const MODES: { value: Mode; label: string; hint: string; soon?: boolean }[] = [
   { value: "off", label: "Desligada", hint: "A IA não participa desse canal." },
   { value: "suggest", label: "Sugere respostas", hint: "O botão Sugerir resposta usa o roteiro e a base." },
-  { value: "auto", label: "Responde sozinha", hint: "Ela atende sozinha quem chama direto e assume o lead do formulário quando ele responde o template. Quem já é cliente ou já falou com a equipe fica de fora. Sai da conversa quando alguém da equipe escreve." },
+  { value: "auto", label: "Responde sozinha", hint: "Ela responde sozinha nas conversas em que um bot usar a etapa \"Ligar a IA\" (modelos LP + IA e WhatsApp + IA). Fora desse modo, a etapa segue pela saída \"IA desligada\". Ela sai quando alguém da equipe escreve." },
 ];
 
 const KINDS: { kind: Kind; label: string; icon: typeof Type; hint: string }[] = [
@@ -119,7 +119,7 @@ export default function AgenteIaPage() {
 
   const setMode = async (key: Channel["key"], mode: Mode) => {
     if (!config) return;
-    if (mode === "auto" && !confirm("Ligar a IA para responder sozinha os contatos novos desse canal? No WhatsApp ela entra no lugar do bot de pré-qualificação e assume o lead do formulário quando ele responde o template. Quem já é cliente ou já falou com a equipe fica de fora.")) return;
+    if (mode === "auto" && !confirm("Deixar a IA responder sozinha nesse canal? Ela entra nas conversas em que um bot usar a etapa \"Ligar a IA\".")) return;
     const channelsNext = { ...config.channels, [key]: mode };
     setChannels((cs) => cs.map((c) => (c.key === key ? { ...c, mode } : c)));
     await saveConfig({ channels: channelsNext } as Partial<Config>);

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { htmlToText, assertPublicUrl } from './page-text';
-import { buildAgentSystem, canAutoStart, contactFacts, DEFAULT_CONFIG, HANDOFF_TAG } from './agent-context';
+import { buildAgentSystem, contactFacts, DEFAULT_CONFIG, HANDOFF_TAG } from './agent-context';
 
 describe('htmlToText', () => {
   it('tira scripts e tags e mantém as linhas', () => {
@@ -218,29 +218,6 @@ describe('roteiro que qualifica', () => {
   it('quem tinha o roteiro padrão anterior passa para o novo', () => {
     const prev = DEFAULT_CONFIG.instructions; // DEFAULT_CONFIG usa o novo
     assert.equal(currentInstructions(prev), prev);
-  });
-});
-
-describe('canAutoStart', () => {
-  const now = Date.now();
-  const base = {
-    now, isGroup: false, hasOutbound: false, hadAi: false, botRunning: false,
-    contact: { type: 'LEAD', createdAt: new Date(now - 60_000), monthlyRevenue: null, saleModel: null, tags: [] as string[] },
-  };
-  it('entra em lead novo que chamou direto', () => {
-    assert.equal(canAutoStart(base), true);
-  });
-  it('fica de fora de cliente, contato antigo, formulário e candidato', () => {
-    assert.equal(canAutoStart({ ...base, contact: { ...base.contact, type: 'CLIENT' } }), false);
-    assert.equal(canAutoStart({ ...base, contact: { ...base.contact, createdAt: new Date(now - 25 * 3600_000) } }), false);
-    assert.equal(canAutoStart({ ...base, contact: { ...base.contact, monthlyRevenue: 'até 10 mil' } }), false);
-    assert.equal(canAutoStart({ ...base, contact: { ...base.contact, tags: ['candidato'] } }), false);
-  });
-  it('fica de fora quando bot, equipe ou a própria IA já estiveram na conversa', () => {
-    assert.equal(canAutoStart({ ...base, botRunning: true }), false);
-    assert.equal(canAutoStart({ ...base, hasOutbound: true }), false);
-    assert.equal(canAutoStart({ ...base, hadAi: true }), false);
-    assert.equal(canAutoStart({ ...base, isGroup: true }), false);
   });
 });
 

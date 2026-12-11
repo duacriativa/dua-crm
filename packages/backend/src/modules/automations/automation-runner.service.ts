@@ -211,11 +211,8 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
       // Quem estava esperando resposta segue o fluxo (o botão escolhido decide o caminho)
       const waiting = await this.prisma.automationRun.findMany({
         where: { tenantId: e.tenantId, contactId: e.contactId, status: 'WAITING_REPLY' },
-        include: { automation: { select: { actions: true, trigger: true } } },
+        include: { automation: { select: { actions: true } } },
       });
-      // IA respondendo sozinha no WhatsApp: quem veio do formulário e respondeu o template passa para ela
-      const aiTakesForm = waiting.some((r) => r.automation.trigger === 'LEAD_FORM_SUBMITTED')
-        && (await loadAgentConfig(this.prisma, e.tenantId)).channels.whatsapp === 'auto';
       if (waiting.length) {
         const reply = await this.prisma.message.findFirst({
           where: { conversationId: e.conversationId, direction: 'INBOUND' },
@@ -229,10 +226,6 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
         let resumed = 0;
         for (const r of waiting) {
           if (!isAnswer(r)) { this.logger.log(`[Bots] Sessão ${r.id}: mensagem não é resposta à pergunta, segue esperando`); continue; }
-          if (aiTakesForm && r.automation.trigger === 'LEAD_FORM_SUBMITTED') {
-            await this.handToAi(r, e.conversationId);
-            continue;
-          }
           await this.resume(r, reply?.content ?? '', e.conversationId);
           resumed++;
         }
@@ -266,29 +259,10 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
         select: { id: true },
       });
       if (busy) return;
-      // IA respondendo sozinha no WhatsApp: ela faz a pré-qualificação no lugar do bot
-      if ((await loadAgentConfig(this.prisma, e.tenantId)).channels.whatsapp === 'auto') {
-        this.logger.log(`[Bots] 1ª mensagem de ${e.contactId}: IA responde sozinha, bot de pré-qualificação não começa`);
-        return;
-      }
       await this.trigger(e.tenantId, 'WHATSAPP_FIRST_MESSAGE', e.contactId);
     } catch (err: any) {
       this.logger.error(`[Bots] Falha no gatilho de 1ª mensagem (${e.contactId}): ${err.message}`);
     }
-  }
-
-  /** Lead do formulário respondeu: o bot sai, o card vai para Qualificação e a IA segue a conversa. */
-  private async handToAi(r: { id: string; tenantId: string; contactId: string; startedAt: Date }, conversationId: string) {
-    const { count } = await this.prisma.automationRun.updateMany({
-      where: { id: r.id, status: 'WAITING_REPLY' },
-      data: { status: 'HANDED_OFF', finishedAt: new Date(), nextRunAt: null },
-    });
-    if (!count) return;
-    const ref: RunRef = { id: r.id, tenantId: r.tenantId, contactId: r.contactId, conversationId, startedAt: r.startedAt, meetingId: null };
-    await this.execute(ref, { type: 'move_stage', stageName: 'Qualificação' } as AutomationStep).catch((err) =>
-      this.logger.warn(`[Bots] Sessão ${r.id}: não moveu o card para Qualificação (${err.message})`));
-    this.logger.log(`[Bots] Sessão ${r.id}: lead do formulário respondeu, IA assume a conversa`);
-    this.events.emit('ai.takeover', { tenantId: r.tenantId, conversationId });
   }
 
   /** Procurou a Dua para trabalhar aqui: uma resposta só, e o time fica sabendo o que a pessoa escreveu. */
@@ -830,6 +804,25 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
           i = indexOf(steps, c && (await this.nameKnown(run.tenantId, c)) ? step.onKnown : step.onUnknown, i);
           if (i !== END) await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepIndex: i } });
           continue;
+        }
+
+        if (step.type === 'ai_on') {
+          // Liga a IA nesta conversa e o bot sai. Com a IA desligada no canal, segue pelo caminho "IA desligada".
+          const conv = conversationId
+            ? await this.prisma.conversation.findUnique({ where: { id: conversationId }, select: { id: true, channel: true } })
+            : await this.prisma.conversation.findFirst({ where: { tenantId: run.tenantId, contactId: run.contactId, channel: 'WHATSAPP' }, orderBy: { updatedAt: 'desc' }, select: { id: true, channel: true } });
+          const { channels } = await loadAgentConfig(this.prisma, run.tenantId);
+          const mode = conv?.channel === 'INSTAGRAM' ? channels.instagram : channels.whatsapp;
+          if (!conv || mode !== 'auto') {
+            this.logger.log(`[Bots] Sessão ${run.id}: IA não está no "Responde sozinha", segue sem ela`);
+            i = step.onOff ? indexOf(steps, step.onOff, i) : END;
+            if (i !== END) await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepIndex: i } });
+            continue;
+          }
+          await finish('HANDED_OFF');
+          this.logger.log(`[Bots] Sessão ${run.id}: passou a conversa para a IA`);
+          this.events.emit('ai.takeover', { tenantId: run.tenantId, conversationId: conv.id });
+          return;
         }
 
         if (step.type === 'goto' || step.type === 'end') {

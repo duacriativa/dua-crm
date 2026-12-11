@@ -19,33 +19,6 @@ export interface FollowUpConfig {
   secondHours: number;  // 2º lembrete: horas depois do 1º (sempre dentro das 24h do WhatsApp)
 }
 
-/** Contato novo: até 24h desde que apareceu (mesma regra do bot de pré-qualificação). */
-export const AUTO_NEW_CONTACT_MS = 24 * 3600_000;
-export const AUTO_SKIP_TAG = 'candidato';
-
-/**
- * "Responde sozinha" do canal: a IA entra sozinha só em lead novo que chamou direto.
- * Fica de fora: grupo, cliente, contato antigo, quem veio do formulário (tem faturamento/modelo de venda),
- * candidatura, quem está num bot, conversa em que alguém (equipe, bot ou regra) já respondeu,
- * e conversa em que a IA já esteve (se saiu, foi por um motivo).
- */
-export function canAutoStart(p: {
-  now: number;
-  isGroup: boolean;
-  contact: { type: string; createdAt: Date; monthlyRevenue: string | null; saleModel: string | null; tags: string[] | null };
-  hasOutbound: boolean;
-  hadAi: boolean;
-  botRunning: boolean;
-}): boolean {
-  if (p.isGroup || p.hasOutbound || p.hadAi || p.botRunning) return false;
-  const c = p.contact;
-  if (c.type !== 'LEAD') return false;
-  if (p.now - c.createdAt.getTime() > AUTO_NEW_CONTACT_MS) return false;
-  if (c.monthlyRevenue || c.saleModel) return false;
-  if ((c.tags ?? []).includes(AUTO_SKIP_TAG)) return false;
-  return true;
-}
-
 /** O que o cliente já contou no formulário: a IA não pergunta de novo. */
 export function contactFacts(c: { monthlyRevenue?: string | null; saleModel?: string | null; instagramHandle?: string | null }): string {
   const lines = [

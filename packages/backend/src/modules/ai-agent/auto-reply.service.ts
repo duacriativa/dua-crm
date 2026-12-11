@@ -5,7 +5,7 @@ import { WhatsAppCloudService } from '../whatsapp-cloud/whatsapp-cloud.service';
 import { InstagramService } from '../instagram/instagram.service';
 import { NotifyService } from '../notifications/notify.service';
 import {
-  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, canAutoStart, contactFacts, dropRepeats, buildTranscript, followUpDue, followUpHourOk, isAiSender,
+  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, contactFacts, dropRepeats, buildTranscript, followUpDue, followUpHourOk, isAiSender,
   loadAgentConfig, loadKnowledgeText, parseAgentReply, typingDelayMs,
 } from './agent-context';
 import { callAgent, recordUsage } from './agent-llm';
@@ -34,8 +34,6 @@ export class AiAutoReplyService implements OnModuleInit, OnModuleDestroy {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly busy = new Set<string>();
   private readonly again = new Set<string>();
-  /** Conversas novas esperando a IA decidir se entra sozinha (canal no "Responde sozinha"). */
-  private readonly pendingStart = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -181,17 +179,12 @@ ${ask} Responda só com o texto do balão.`,
     await this.onInbound(e);
   }
 
-  /** Um bot passou a conversa para a IA (lead do formulário respondeu o template). */
+  /** Um bot chegou na etapa "Ligar a IA": ela assume a conversa (e responde já, se o cliente estiver esperando). */
   @OnEvent('ai.takeover', { async: true })
   async onTakeover(e: InboundEvent) {
     try {
-      const exists = await this.prisma.aiConversation.findUnique({ where: { conversationId: e.conversationId }, select: { conversationId: true } });
-      if (exists) return; // a IA já esteve aqui: se saiu, foi por um motivo
-      await this.prisma.aiConversation.create({
-        data: { conversationId: e.conversationId, tenantId: e.tenantId, active: true, startedAt: new Date() },
-      });
-      this.logger.log(`Conversa ${e.conversationId}: lead do formulário respondeu, IA assumiu do bot`);
-      this.schedule(e.conversationId, DEBOUNCE_MS);
+      await this.setActive(e.tenantId, e.conversationId, true);
+      this.logger.log(`Conversa ${e.conversationId}: bot passou a conversa, IA assumiu`);
     } catch (err: any) {
       this.logger.error(`Falha ao passar a conversa ${e.conversationId} para a IA: ${err.message}`);
     }
@@ -214,15 +207,7 @@ ${ask} Responda só com o texto do balão.`,
   private async onInbound(e: InboundEvent) {
     try {
       const row = await this.prisma.aiConversation.findUnique({ where: { conversationId: e.conversationId } });
-      if (row) {
-        if (row.active && row.tenantId === e.tenantId) this.schedule(e.conversationId, DEBOUNCE_MS);
-        return;
-      }
-      // Canal no "Responde sozinha": espera o cliente terminar de escrever e vê se a IA pode entrar
-      if (await this.channelIsAuto(e.tenantId, e.conversationId)) {
-        this.pendingStart.add(e.conversationId);
-        this.schedule(e.conversationId, DEBOUNCE_MS);
-      }
+      if (row?.active && row.tenantId === e.tenantId) this.schedule(e.conversationId, DEBOUNCE_MS);
     } catch (err: any) {
       this.logger.error(`Falha ao receber mensagem para a IA (${e.conversationId}): ${err.message}`);
     }
@@ -257,8 +242,7 @@ ${ask} Responda só com o texto do balão.`,
   }
 
   private async reply(conversationId: string) {
-    let row = await this.prisma.aiConversation.findUnique({ where: { conversationId } });
-    if (!row && this.pendingStart.delete(conversationId)) row = await this.autoStart(conversationId);
+    const row = await this.prisma.aiConversation.findUnique({ where: { conversationId } });
     if (!row?.active) return;
     const conv = await this.prisma.conversation.findUnique({ where: { id: conversationId }, include: { contact: true } });
     if (!conv) return;
@@ -401,49 +385,6 @@ ${ask} Responda só com o texto do balão.`,
       return text.slice(0, 1200);
     } catch {
       return '';
-    }
-  }
-
-  // ─── Entrar sozinha (canal no "Responde sozinha") ──────────────────────────
-
-  private async channelIsAuto(tenantId: string, conversationId: string) {
-    const conv = await this.prisma.conversation.findFirst({ where: { id: conversationId, tenantId }, select: { channel: true } });
-    if (!conv) return false;
-    const { channels } = await loadAgentConfig(this.prisma, tenantId);
-    return (conv.channel === 'INSTAGRAM' ? channels.instagram : channels.whatsapp) === 'auto';
-  }
-
-  /** Liga a IA numa conversa nova se o canal estiver no "Responde sozinha" e o contato for lead novo. */
-  private async autoStart(conversationId: string) {
-    const conv = await this.prisma.conversation.findUnique({
-      where: { id: conversationId },
-      select: {
-        tenantId: true, contactId: true, externalId: true, channel: true,
-        contact: { select: { type: true, createdAt: true, monthlyRevenue: true, saleModel: true, tags: true } },
-      },
-    });
-    if (!conv || !(await this.channelIsAuto(conv.tenantId, conversationId))) return null;
-    const [outbound, bot] = await Promise.all([
-      this.prisma.message.findFirst({ where: { conversationId, direction: 'OUTBOUND' }, select: { id: true } }),
-      this.prisma.automationRun.findFirst({ where: { tenantId: conv.tenantId, contactId: conv.contactId, status: { in: BOT_ACTIVE as any } }, select: { id: true } }),
-    ]);
-    const ok = canAutoStart({
-      now: Date.now(),
-      isGroup: (conv.externalId || '').endsWith('@g.us'),
-      contact: conv.contact as any,
-      hasOutbound: !!outbound,
-      hadAi: false,
-      botRunning: !!bot,
-    });
-    if (!ok) return null;
-    try {
-      const row = await this.prisma.aiConversation.create({
-        data: { conversationId, tenantId: conv.tenantId, active: true, startedAt: new Date() },
-      });
-      this.logger.log(`Conversa ${conversationId}: contato novo, IA entrou sozinha (${conv.channel})`);
-      return row;
-    } catch {
-      return null; // já existe (ligada à mão nesse meio-tempo)
     }
   }
 
