@@ -133,12 +133,12 @@ describe('tom da equipe', () => {
   });
 });
 
-import { followUpDue, followUpHourOk, DEFAULT_FOLLOW_UP } from './agent-context';
+import { aiAskedSince, followUpDue, followUpHourOk, DEFAULT_FOLLOW_UP } from './agent-context';
 
 describe('lembrete quando o cliente some', () => {
   const H = 3600_000, M = 60_000;
   const now = Date.UTC(2026, 11, 10, 15, 0); // 12h em Brasília
-  const base = { now, cfg: DEFAULT_FOLLOW_UP, lastIsAi: true, nudges: 0 };
+  const base = { now, cfg: DEFAULT_FOLLOW_UP, lastIsAi: true, nudges: 0, aiAsked: true, hasMeeting: false };
 
   it('1º lembrete só depois do tempo escolhido', () => {
     assert.equal(followUpDue({ ...base, lastAt: now - 20 * M, lastInboundAt: now - 21 * M }), null);
@@ -158,6 +158,26 @@ describe('lembrete quando o cliente some', () => {
   });
   it('desligado não manda', () => {
     assert.equal(followUpDue({ ...base, cfg: { ...DEFAULT_FOLLOW_UP, enabled: false }, lastAt: now - 2 * H, lastInboundAt: now - 2 * H }), null);
+  });
+  it('caso Paula: cliente adiou e a IA fechou o assunto sem pergunta → sem lembrete', () => {
+    const ia = [
+      'Ahh, que pena, Paula! sem problema nenhum =)',
+      'quando tiver um horário melhor, é só me chamar aqui que a gente encaixa. e se preferir, o link pode ficar salvo pra escolher quando der',
+      'Sem pressa rsrs',
+    ];
+    const aiAsked = aiAskedSince(ia);
+    assert.equal(aiAsked, false);
+    assert.equal(followUpDue({ ...base, aiAsked, lastAt: now - 31 * M, lastInboundAt: now - 32 * M }), null);
+    assert.equal(followUpDue({ ...base, aiAsked, nudges: 1, lastAt: now - 21 * H, lastInboundAt: now - 22 * H }), null);
+  });
+  it('IA deixou pergunta no ar → lembrete continua valendo', () => {
+    const aiAsked = aiAskedSince(['oi, bom dia! =)', 'conseguiu dar uma olhada no link de agendamento ou ficou alguma dúvida antes?']);
+    assert.equal(aiAsked, true);
+    assert.equal(followUpDue({ ...base, aiAsked, lastAt: now - 31 * M, lastInboundAt: now - 32 * M }), 1);
+  });
+  it('contato com reunião marcada não recebe lembrete', () => {
+    assert.equal(followUpDue({ ...base, hasMeeting: true, lastAt: now - 31 * M, lastInboundAt: now - 32 * M }), null);
+    assert.equal(followUpDue({ ...base, hasMeeting: true, nudges: 1, lastAt: now - 21 * H, lastInboundAt: now - 22 * H }), null);
   });
   it('só entre 8h e 21h de Brasília', () => {
     assert.equal(followUpHourOk(now), true);
