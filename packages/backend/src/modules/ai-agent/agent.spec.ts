@@ -179,7 +179,7 @@ describe('não repetir mensagem', () => {
   it('o exemplo de cumprimento não tem pergunta', () => {
     const sys = buildAgentSystem({ ...DEFAULT_CONFIG }, '', { chat: true });
     assert.ok(!sys.includes('tudo bem? :)'));
-    assert.ok(sys.includes('Cumprimente só na sua primeira resposta'));
+    assert.ok(sys.includes('Primeiro contato (sua primeira resposta da conversa)'));
   });
 });
 
@@ -228,5 +228,33 @@ describe('contactFacts', () => {
     assert.match(t, /onde vende: loja online/);
     assert.match(t, /Instagram da marca: @marca\n?$/);
     assert.equal(contactFacts({}), '');
+  });
+});
+
+import { stripSelfCorrection } from './agent-context';
+
+describe('primeiro contato', () => {
+  it('tira a autocorreção e mantém o "tudo bem por aí?"', () => {
+    assert.equal(stripSelfCorrection('Oi, Guilherme! Tudo bem por aí? Não, pera, sem "tudo bem" rsrs'), 'Oi, Guilherme! Tudo bem por aí?');
+  });
+  it('o "tudo bem?" não corta a pergunta de verdade', () => {
+    const r = parseAgentReply('Oi, Guilherme! Tudo bem por aí?\n\nQue bom ter você aqui na Dua. Como posso te ajudar?');
+    assert.deepEqual(r.bubbles, ['Oi, Guilherme! Tudo bem por aí?', 'Que bom ter você aqui na Dua. Como posso te ajudar?']);
+  });
+  it('continua cortando depois da primeira pergunta de verdade', () => {
+    const r = parseAgentReply('Oi! Tudo bem?\n\nComo posso te ajudar?\n\nE vcs vendem no atacado?');
+    assert.equal(r.bubbles.length, 2);
+  });
+  it('não mexe em frase normal', () => {
+    assert.equal(stripSelfCorrection('opa, que legal! e hoje vcs vendem mais no atacado?'), 'opa, que legal! e hoje vcs vendem mais no atacado?');
+  });
+  it('o prompt pede boas-vindas profissionais para quem só manda oi', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes('Como posso te ajudar?'));
+    assert.ok(sys.includes('Nunca se corrija no texto'));
+    assert.ok(sys.includes('Nada de risada, gíria ou brincadeira'));
+  });
+  it('o roteiro padrão novo tem as boas-vindas', () => {
+    assert.ok(NEW_DEFAULT.includes('dê as boas-vindas à Dua'));
   });
 });

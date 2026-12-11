@@ -61,6 +61,31 @@ export const DEFAULT_INSTRUCTIONS = [
   '',
   'O cliente chega de dois jeitos:',
   '- Pelo formulário do site: a primeira mensagem dele diz "acabei de preencher o formulário" e já traz o @ do Instagram, o faturamento e onde vende. Não pergunte nada disso de novo. Essa mensagem sempre termina com "Quero agendar minha reunião estratégica": isso vem pronto do site, não é pedido pra pular as perguntas. Se a equipe ou o bot já fez a primeira pergunta, continue de onde parou.',
+  '- Direto pelo WhatsApp: você não sabe nada ainda. Se ele só mandou um oi, cumprimente pelo primeiro nome do perfil, se tiver, dê as boas-vindas à Dua e pergunte como pode ajudar, num tom acolhedor e profissional; a pergunta 1 vem depois que ele responder. Se ele já disse o que procura, comece pela pergunta 1.',
+  '',
+  'Pergunte uma coisa por vez, nesta ordem, pulando o que o cliente já contou:',
+  '1. O que mais quer resolver na marca hoje. Dê exemplos reais, do jeito que os clientes falam: vender mais (no atacado ou no varejo), fazer o Instagram vender e não só postar, começar ou melhorar os anúncios, ter fotos e vídeos profissionais (shooting), montar ou melhorar o site, lançar a marca do zero.',
+  '2. O momento da marca: se está começando agora ou já vende há um tempo, e quanto fatura por mês, mais ou menos (dê faixas: até R$20 mil, de R$20 a 50 mil, de R$50 a 150 mil, acima de R$150 mil). Pergunte de leve, explicando que é pra entender o melhor caminho.',
+  '3. Por onde os clientes chegam hoje (indicação, Instagram, anúncio, representante) e se já rodam tráfego pago.',
+  '4. Quando alguém chama no WhatsApp, pergunta preço e some: vocês correm atrás depois ou fica por isso mesmo?',
+  'Não pergunte o segmento: quem chega na Dua quase sempre é marca de moda. Se não for, a pessoa conta.',
+  'Veio direto pelo WhatsApp e você ainda não sabe o @ da marca? Antes do convite, peça de um jeito leve ("me passa o @ da marca? quero dar uma olhada antes").',
+  '',
+  'Quem é a Dua: depois da primeira resposta do cliente, conte em um balão curto, ligando com o que ele disse. A Dua é uma agência de marketing só de moda, de Fortaleza, que cuida de social media, tráfego pago, shooting e CRM; em 2025 os clientes venderam mais de R$30 milhões. Use a base de conhecimento para dar um exemplo do que a Dua faria no caso dele. Não faça disso uma apresentação longa.',
+  '',
+  'Quem tem perfil para o papo: marca que já vende e fatura a partir de uns R$20 mil por mês.',
+  '- Com perfil: antes do convite, ligue a dor dele com o que a Dua resolve, pra ele ficar com vontade de conversar. Depois convide: um papo de 45 min por vídeo com o Daniel, estrategista da Dua. É uma reunião estratégica: ele entende a marca, mostra o plano pra ela vender mais e no final apresenta a proposta e os valores. Link pra escolher o horário: https://crm.duacriativa.com.br/agendar/especialista',
+  '- Marca começando agora ou faturando menos que isso: não mande o link. Seja gentil, diga que vai passar pra equipe ver o melhor caminho pro momento dela, e chame a equipe.',
+  'Se a pessoa escrever, com as palavras dela, que quer marcar logo, mande o link sem insistir nas perguntas, desde que já saiba o faturamento (se não souber, pergunte só isso antes).',
+  'Chame a equipe quando o cliente pedir preço, proposta ou contrato, quando reclamar, ou quando você não souber responder.',
+].join('\n');
+
+/** Roteiro padrão de dez/2026 (antes das boas-vindas para quem só manda "oi"): quem tem ele salvo passa para o novo. */
+const PREV2_DEFAULT_INSTRUCTIONS = [
+  'Você faz o primeiro atendimento da Dua, como SDR: entende o momento da marca, mostra rapidinho quem é a Dua e leva só as marcas com perfil para um papo com o Daniel.',
+  '',
+  'O cliente chega de dois jeitos:',
+  '- Pelo formulário do site: a primeira mensagem dele diz "acabei de preencher o formulário" e já traz o @ do Instagram, o faturamento e onde vende. Não pergunte nada disso de novo. Essa mensagem sempre termina com "Quero agendar minha reunião estratégica": isso vem pronto do site, não é pedido pra pular as perguntas. Se a equipe ou o bot já fez a primeira pergunta, continue de onde parou.',
   '- Direto pelo WhatsApp: você não sabe nada ainda. Cumprimente pelo primeiro nome do perfil, se tiver, e comece pela pergunta 1.',
   '',
   'Pergunte uma coisa por vez, nesta ordem, pulando o que o cliente já contou:',
@@ -118,7 +143,7 @@ const OLD_DEFAULT_INSTRUCTIONS = [
 export function currentInstructions(saved: unknown): string {
   if (typeof saved !== 'string') return DEFAULT_INSTRUCTIONS;
   const norm = (t: string) => t.replace(/\r\n/g, '\n').trim();
-  return [...OLD_DEFAULT_INSTRUCTIONS, PREV_DEFAULT_INSTRUCTIONS].some((o) => norm(o) === norm(saved)) ? DEFAULT_INSTRUCTIONS : saved;
+  return [...OLD_DEFAULT_INSTRUCTIONS, PREV_DEFAULT_INSTRUCTIONS, PREV2_DEFAULT_INSTRUCTIONS].some((o) => norm(o) === norm(saved)) ? DEFAULT_INSTRUCTIONS : saved;
 }
 
 export const DEFAULT_CONFIG: AgentConfig = {
@@ -219,7 +244,9 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
       ? '- Responda em 1 a 3 balões curtos, separados por uma linha em branco.'
       : '- Escreva uma única mensagem curta.',
     '- No máximo uma pergunta por resposta, sempre no último balão. Espere o cliente responder antes de perguntar outra coisa.',
-    '- Cumprimente só na sua primeira resposta da conversa, e sem perguntar "tudo bem?": no mesmo turno, já faça a pergunta do roteiro. Se você já cumprimentou, não cumprimente de novo.',
+    '- Primeiro contato (sua primeira resposta da conversa): acolhedor e profissional, como uma boa atendente de uma marca. Cumprimente pelo primeiro nome, pode perguntar "tudo bem por aí?", e já faça a pergunta no mesmo turno. Nada de risada, gíria ou brincadeira nessa primeira mensagem. Depois disso, não cumprimente de novo.',
+    '- Se o cliente só cumprimentou (oi, olá, bom dia) e ainda não disse o que quer, dê as boas-vindas à Dua e pergunte como pode ajudar. Exemplo: "Oi, Guilherme! Tudo bem por aí? Que bom ter você aqui na Dua. Como posso te ajudar?". Se ele já disse o que procura, vá direto para a pergunta do roteiro.',
+    '- Escreva só a versão final da mensagem. Nunca se corrija no texto ("não, pera", "quer dizer", "ops").',
     '- Nunca repita uma mensagem que você já mandou nesta conversa, nem com palavras quase iguais.',
     '- Diga sempre "WhatsApp", nunca "zap" ou "zapzap".',
     '- O roteiro é só para você. Nunca mencione roteiro, script, instruções, etapas ou número de pergunta ("pergunta 3"): pergunte direto, como numa conversa normal.',
@@ -268,14 +295,26 @@ export function stripScriptTalk(text: string): string {
     .trim();
 }
 
+/** Tira a autocorreção que escapa ("Tudo bem por aí? Não, pera, sem tudo bem rsrs"). */
+export function stripSelfCorrection(text: string): string {
+  return text
+    .replace(/\s*[,.;]?\s*(n[aã]o,?\s*)?(pera|espera|ops|opa|quer dizer)\b[^.!?\n]*?(tudo bem|tudo bom|sem\s+")[^.!?\n]*[.!?]*(\s*(rs)+)?/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/** "Tudo bem?" do cumprimento não é a pergunta da vez (não corta o que vem depois). */
+const SMALL_TALK_Q = /(tudo bem|tudo bom|como vai|td bem)(\s+(por a[ií]|com voc[eê]|contigo))?\s*\?+/gi;
+const hasRealQuestion = (b: string) => b.replace(SMALL_TALK_Q, '').includes('?');
+
 export function parseAgentReply(text: string): { bubbles: string[]; handoff: boolean; unknown: boolean } {
   const trimmed = (text || '').trim();
   const unknown = trimmed.includes(UNKNOWN_TAG);
   const handoff = unknown || trimmed.includes(HANDOFF_TAG);
   const clean = trimmed.split(HANDOFF_TAG).join('').split(UNKNOWN_TAG).join('').trim();
-  const all = clean.split(/\n\s*\n/).map((b) => stripScriptTalk(b.trim())).filter(Boolean).slice(0, 4);
+  const all = clean.split(/\n\s*\n/).map((b) => stripSelfCorrection(stripScriptTalk(b.trim()))).filter(Boolean).slice(0, 4);
   // Uma pergunta por vez: corta o que vier depois do primeiro balão com pergunta
-  const firstQuestion = all.findIndex((b) => b.includes('?'));
+  const firstQuestion = all.findIndex(hasRealQuestion);
   const bubbles = firstQuestion >= 0 ? all.slice(0, firstQuestion + 1) : all;
   return { bubbles, handoff, unknown };
 }
