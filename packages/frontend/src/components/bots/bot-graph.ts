@@ -264,3 +264,148 @@ export function removeButton(g: BotGraph, id: string, k: number): BotGraph {
   });
   return { ...g, nodes, links };
 }
+
+// ── Fluxo vertical (editor novo) ─────────────────────────────────────────────
+
+/** Dá `id` a quem não tem (uma vez, ao abrir), para o grafo e o array salvo falarem dos mesmos passos. */
+export const withIds = (actions: BotStep[]) => actions.map((s) => (s.id ? s : ({ ...s, id: newStepId() } as BotStep)));
+
+/** Quantas saídas chegam em cada cartão (o início conta como uma). */
+export function incomingOf(g: BotGraph): Record<string, number> {
+  const inc: Record<string, number> = {};
+  if (g.start) inc[g.start] = 1;
+  for (const n of g.nodes) for (const o of outputsOf(n)) {
+    const t = linkOf(g, n.id!, o.handle).target;
+    if (t) inc[t] = (inc[t] ?? 0) + 1;
+  }
+  return inc;
+}
+
+/**
+ * Como o fluxo vira tela: o caminho principal sai do início; cada cartão com uma única chegada
+ * fica logo depois de quem chega nele (dentro do desvio). Cartões com várias chegadas (ou nenhuma,
+ * acionados por regra do bot) viram "caminhos compartilhados", e quem chega neles mostra um atalho.
+ */
+export function flowLayout(g: BotGraph) {
+  const inc = incomingOf(g);
+  const isHead = (id: string) => id !== g.start && (inc[id] ?? 0) !== 1;
+  const inline = new Set<string>();
+  const blocks: string[] = [];
+  const walk = (id: string | null) => {
+    while (id && !inline.has(id)) {
+      inline.add(id);
+      const n = g.nodes.find((x) => x.id === id);
+      if (!n) return;
+      const outs = outputsOf(n).map((o) => linkOf(g, id!, o.handle).target);
+      for (const t of outs) if (t && isHead(t) && !blocks.includes(t)) blocks.push(t);
+      const inl = outs.filter((t): t is string => !!t && !isHead(t) && !inline.has(t));
+      inl.slice(1).forEach((t) => walk(t));
+      id = inl[0] ?? null;
+    }
+  };
+  walk(g.start);
+  for (let k = 0; k < blocks.length; k++) walk(blocks[k]);
+  // O que sobrou (ciclos sem entrada pelo início): vira caminho também
+  for (const n of g.nodes) if (!inline.has(n.id!)) { blocks.push(n.id!); walk(n.id!); for (let k = 0; k < blocks.length; k++) walk(blocks[k]); }
+  const head = new Set(blocks);
+  return { inc, blocks, isJump: (id: string) => head.has(id) || id === g.start };
+}
+
+/** Saída principal de um passo novo (é por ela que o fluxo continua). */
+const mainHandle = (s: BotStep) => outputsOf(s)[0]?.handle;
+
+/** Põe `step` entre a saída `handle` de `from` (ou o início) e o destino atual dela. */
+export function insertStep(g: BotGraph, from: string | null, handle: string, step: BotStep): BotGraph {
+  const old = from === null ? g.start : linkOf(g, from, handle).target;
+  const links = { ...g.links };
+  if (from !== null) links[linkKey(from, handle)] = { target: step.id!, implicit: false };
+  const h = mainHandle(step);
+  if (h) links[linkKey(step.id!, h)] = { target: old, implicit: false };
+  return { ...g, nodes: [...g.nodes, step], links, start: from === null ? step.id! : g.start };
+}
+
+/** Exclui um passo: quem chegava nele segue para o próximo (passo simples) ou encerra (passo com desvios). */
+export function deleteStep(g: BotGraph, id: string): BotGraph {
+  const n = g.nodes.find((x) => x.id === id);
+  const next = n && isLinear(n) ? linkOf(g, id, "next").target : null;
+  const to = next === id ? null : next;
+  const links: Record<string, FlowLink> = {};
+  for (const [k, l] of Object.entries(g.links)) {
+    if (k.startsWith(`${id}|`)) continue;
+    links[k] = l.target === id ? { target: to, implicit: false } : l;
+  }
+  return { ...g, start: g.start === id ? to : g.start, nodes: g.nodes.filter((x) => x.id !== id), links };
+}
+
+/**
+ * Monta o array mantendo a posição de cada passo já salvo (as sessões em andamento guardam o índice):
+ * passo excluído vira um "Ir para" que encerra, passo novo entra no fim, desvios apontam sempre pelo id.
+ * Quando um passo simples precisa de outro destino e não há um "Ir para" logo depois dele, o lugar dele
+ * vira um "Ir para" e o passo vai para o fim (quem estava parado ali o executa normalmente).
+ */
+export function toStepsStable(g: BotGraph, saved: BotStep[]): BotStep[] {
+  if (!g.nodes.length) throw new Error("O bot precisa de pelo menos um passo.");
+  if (!g.start) throw new Error("Escolha o primeiro passo do bot.");
+  const byId = new Map(g.nodes.map((n) => [n.id!, n]));
+  const t = (s: BotStep, h: string) => linkOf(g, s.id!, h).target;
+  const branch = (s: BotStep, h: string) => t(s, h) ?? "end";
+  const opt = (s: BotStep, h: string) => t(s, h) ?? undefined;
+
+  const fields = (s: BotStep): BotStep => {
+    const c: any = { ...s };
+    for (const k of ["onReply", "onTimeout", "onOther", "onKnown", "onUnknown", "target", "pos", "onTime", "onLate", "onDone", "onNoShow", "onBooked", "onPaid", "onOff"]) delete c[k];
+    const put = (k: string, v: string | undefined) => { if (v) c[k] = v; };
+    const btns = (bs: { title: string }[]) => bs.map((b, i) => ({ title: b.title, goto: branch(s, `b${i}`) }));
+    if (s.type === "wait_reply") {
+      if (s.buttons?.length) c.buttons = btns(s.buttons);
+      put("onReply", branch(s, "reply"));
+      put("onTimeout", opt(s, "timeout"));
+    } else if (s.type === "check_origin" || s.type === "check_instagram" || s.type === "check_name") {
+      put("onKnown", branch(s, "known"));
+      put("onUnknown", branch(s, "unknown"));
+    } else if (s.type === "ai_on") put("onOff", opt(s, "off"));
+    else if (s.type === "wait_meeting") { put("onTime", branch(s, "time")); put("onLate", branch(s, "late")); }
+    else if (s.type === "meeting_status") { put("onDone", branch(s, "done")); put("onNoShow", branch(s, "noshow")); put("onTimeout", opt(s, "timeout")); }
+    else if (s.type === "wait_booking") { put("onBooked", branch(s, "booked")); put("onReply", opt(s, "reply")); put("onTimeout", opt(s, "timeout")); }
+    else if (s.type === "wait_payment") { put("onPaid", branch(s, "paid")); put("onReply", opt(s, "reply")); put("onTimeout", opt(s, "timeout")); }
+    else if (s.type === "send_buttons") { c.buttons = btns(s.buttons); put("onOther", branch(s, "other")); put("onTimeout", opt(s, "timeout")); }
+    return c as BotStep;
+  };
+
+  // Os "Ir para" antigos passam a apontar direto para onde levavam (assim dá para mexer em um sem afetar outro)
+  const out: any[] = saved.map((s, i) => (s.type === "goto" ? { ...s, target: landAt(saved, i) ?? "end" } : null));
+  const tomb = new Set<number>();
+  const placed = new Set<string>();
+  saved.forEach((s, i) => {
+    if (s.type === "goto") return;
+    const n = byId.get(s.id!);
+    if (n) { out[i] = fields(n); placed.add(n.id!); } else { out[i] = { id: s.id ?? newStepId(), type: "goto", target: "end" }; tomb.add(i); }
+  });
+  const push = (n: BotStep) => {
+    out.push(fields(n));
+    if (isLinear(n)) out.push({ id: newStepId(), type: "goto", target: t(n, "next") ?? "end" });
+  };
+  for (const n of g.nodes) if (!placed.has(n.id!)) push(n);
+
+  // O início é o primeiro passo do array
+  if (landAt(out, 0) !== g.start) {
+    if (out[0]?.type === "goto" && !tomb.has(0)) out[0].target = g.start;
+    else {
+      const first = out[0];
+      out[0] = { id: newStepId(), type: "goto", target: g.start };
+      if (first && first.type !== "goto") { out.push(first); if (isLinear(first)) out.push({ id: newStepId(), type: "goto", target: t(first, "next") ?? "end" }); }
+    }
+  }
+
+  for (let k = 0; k < out.length; k++) {
+    const s = out[k];
+    if (s.type === "goto" || !isLinear(s)) continue;
+    const want = t(s, "next");
+    if (landAt(out, k + 1) === want) continue;
+    const after = out[k + 1];
+    if (after?.type === "goto" && !tomb.has(k + 1)) { after.target = want ?? "end"; continue; }
+    out[k] = { id: newStepId(), type: "goto", target: s.id };
+    out.push(s, { id: newStepId(), type: "goto", target: want ?? "end" });
+  }
+  return out as BotStep[];
+}
