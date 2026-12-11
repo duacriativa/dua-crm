@@ -47,6 +47,9 @@ export function outputsOf(s: BotStep): Output[] {
     { handle: "known", kind: "reply", label: "Sabemos o nome" },
     { handle: "unknown", kind: "other", label: "Não sabemos" },
   ];
+  if (s.type === "ai_on") return [
+    { handle: "off", kind: "timeout", label: "IA desligada no canal" },
+  ];
   if (s.type === "wait_meeting") return [
     { handle: "time", kind: "next", label: "Na hora" },
     { handle: "late", kind: "other", label: "Horário já passou" },
@@ -108,6 +111,8 @@ export function toGraph(actions: BotStep[]): BotGraph {
     } else if (s.type === "check_origin" || s.type === "check_instagram" || s.type === "check_name") {
       set(id, "known", resolve(s.onKnown, i), !s.onKnown);
       set(id, "unknown", resolve(s.onUnknown, i), !s.onUnknown);
+    } else if (s.type === "ai_on") {
+      set(id, "off", s.onOff ? resolve(s.onOff, i) : null, !s.onOff);
     } else if (s.type === "wait_meeting") {
       set(id, "time", resolve(s.onTime, i), !s.onTime);
       set(id, "late", resolve(s.onLate, i), !s.onLate);
@@ -200,6 +205,8 @@ export function toSteps(g: BotGraph, posOf: (id: string) => { x: number; y: numb
     } else if (s.type === "check_origin" || s.type === "check_instagram" || s.type === "check_name") {
       put("onKnown", branch("known"));
       put("onUnknown", branch("unknown"));
+    } else if (s.type === "ai_on") {
+      put("onOff", timeout("off")); // sem seta = o bot encerra
     } else if (s.type === "wait_meeting") {
       put("onTime", branch("time"));
       put("onLate", branch("late"));

@@ -45,6 +45,7 @@ export type AutomationStep = { id?: string; name?: string; pos?: StepPos } & (
   | { type: 'check_instagram'; onKnown?: StepTarget; onUnknown?: StepTarget } // o contato já tem @ gravado?
   | { type: 'check_name'; onKnown?: StepTarget; onUnknown?: StepTarget } // o nome do contato é confiável (formulário ou já perguntado)?
   | { type: 'goto'; target: StepTarget }
+  | { type: 'ai_on'; onOff?: StepTarget } // liga a IA na conversa e o bot sai (IA desligada no canal: segue por onOff)
   | { type: 'end' }
   // Reunião (gatilho "Reunião agendada"): espera até `seconds` antes/depois do início.
   // Remarcou → vale o novo horário. Já passou ao chegar aqui → segue por onLate (pula o lembrete).
@@ -283,7 +284,7 @@ export function looksLikeCandidate(type: string, content: string | null | undefi
 /** Id do bloco de quem recusou o lembrete: agradece, marca e encerra. */
 export const DECLINED_STEP = 'recusou';
 
-export const STEP_TYPES = ['wait', 'wait_reply', 'send_text', 'send_template', 'send_buttons', 'move_stage', 'add_tag', 'notify', 'check_origin', 'check_instagram', 'check_name', 'set_origin', 'goto', 'end', 'wait_booking', 'wait_payment', ...MEETING_STEPS];
+export const STEP_TYPES = ['wait', 'wait_reply', 'send_text', 'send_template', 'send_buttons', 'move_stage', 'add_tag', 'notify', 'check_origin', 'check_instagram', 'check_name', 'set_origin', 'goto', 'ai_on', 'end', 'wait_booking', 'wait_payment', ...MEETING_STEPS];
 
 /** Espera pelo agendamento sem prazo configurado: 2 dias. */
 export const DEFAULT_BOOKING_TIMEOUT_S = 2 * 24 * 3600;
@@ -455,6 +456,8 @@ export function sanitizeSteps(input: any, strict = true): AutomationStep[] {
         if (!t && strict) throw new Error('Escolha para qual passo o bot vai.');
         return { ...base, type: 'goto', target: t };
       }
+      case 'ai_on':
+        return { ...base, type: 'ai_on', ...opt('onOff', s.onOff) };
       case 'end':
         return { ...base, type: 'end' };
       case 'wait_meeting':

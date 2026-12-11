@@ -25,10 +25,12 @@ import {
 import { authFetch } from "@/lib/auth-fetch";
 import { fetchTemplates } from "@/components/whatsapp/templates";
 import { InstagramRules } from "@/components/instagram/instagram-rules";
-import { Bot as BotFlow, botsApi, findFollowupTemplate, findFormTemplate, formBotPreset, formQualifyPreset, meetingRemindersPreset, planoPreset, whatsappQualifyPreset } from "@/components/bots/bot-api";
+import { Bot as BotFlow, botsApi, findFollowupTemplate, findFormTemplate, formAiPreset, formBotPreset, formQualifyPreset, meetingRemindersPreset, planoPreset, whatsappAiPreset, whatsappQualifyPreset } from "@/components/bots/bot-api";
 
 // Os prontos já funcionam; os outros entram conforme forem migrados do Kommo
 const TEMPLATES = [
+  { id: "form_ai", name: "LP + IA", description: "Quem preencheu o formulário recebe o template (e o follow-up). Respondeu: a IA assume e qualifica até a reunião", icon: "✨", color: "bg-fuchsia-50 border-fuchsia-200", ready: true },
+  { id: "whatsapp_ai", name: "WhatsApp + IA", description: "Quem chama direto no WhatsApp é atendido pela IA desde a 1ª mensagem", icon: "🤖", color: "bg-fuchsia-50 border-fuchsia-200", ready: true },
   { id: "form", name: "Cadastro no site", description: "1ª mensagem no WhatsApp para quem preencheu o formulário (igual ao Kommo)", icon: "📝", color: "bg-blue-50 border-blue-200", ready: true },
   { id: "qualify", name: "Qualificação do cadastro no site", description: "1ª mensagem + follow-up, entende o momento da marca e convida para a call (roteiro Dua Lab)", icon: "🎯", color: "bg-purple-50 border-purple-200", ready: true },
   { id: "whatsapp", name: "Pré-qualificação do WhatsApp", description: "Para quem chama direto no WhatsApp: descobre de onde veio (ou pergunta), entende o momento da marca e convida para a call", icon: "💬", color: "bg-green-50 border-green-200", ready: true },
@@ -106,11 +108,13 @@ export default function BotsPage() {
   };
 
   const createFromTemplate = async (id: string) => {
-    if (!["form", "qualify", "whatsapp", "meeting", "plano"].includes(id)) return;
+    if (!["form", "qualify", "whatsapp", "meeting", "plano", "form_ai", "whatsapp_ai"].includes(id)) return;
     setCreating(true);
     try {
-      const templates = id === "whatsapp" ? [] : await fetchTemplates().catch(() => []);
+      const templates = id === "whatsapp" || id === "whatsapp_ai" ? [] : await fetchTemplates().catch(() => []);
       const preset = id === "whatsapp" ? whatsappQualifyPreset()
+        : id === "whatsapp_ai" ? whatsappAiPreset()
+        : id === "form_ai" ? formAiPreset(findFormTemplate(templates), findFollowupTemplate(templates))
         : id === "meeting" ? meetingRemindersPreset(templates)
         : id === "plano" ? planoPreset(templates, await planoStageId())
         : id === "form" ? formBotPreset(findFormTemplate(templates))

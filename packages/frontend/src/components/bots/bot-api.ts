@@ -34,6 +34,7 @@ export type BotStep = { id?: string; name?: string; pos?: { x: number; y: number
   | { type: "check_instagram"; onKnown?: string; onUnknown?: string }
   | { type: "check_name"; onKnown?: string; onUnknown?: string }
   | { type: "goto"; target?: string }
+  | { type: "ai_on"; onOff?: string }
   | { type: "end" }
   | { type: "wait_meeting"; seconds: number; when: "before" | "after"; onTime?: string; onLate?: string }
   | { type: "meeting_status"; timeoutSeconds?: number; onDone?: string; onNoShow?: string; onTimeout?: string }
@@ -285,6 +286,51 @@ export function formQualifyPreset(first: WaTemplate | undefined, followup: WaTem
     trigger: "LEAD_FORM_SUBMITTED",
     active: false,
     actions: [...steps, ...ASKED_LINK_STEPS],
+  };
+}
+
+/**
+ * LP + IA: quem preencheu o formulário recebe o template (e o follow-up, se não responder).
+ * Respondeu → card em Qualificação e a IA assume a conversa, já sabendo o que veio do formulário.
+ */
+export function formAiPreset(first: WaTemplate | undefined, followup: WaTemplate | undefined): Partial<Bot> {
+  const tpl = (t: WaTemplate | undefined): BotStep => (t ? templateStep(t) : { type: "send_template", templateName: "", language: "pt_BR", params: [] });
+  return {
+    name: "LP + IA",
+    description: "Template para quem preencheu o formulário (e follow-up se não responder). Respondeu: a IA assume a conversa",
+    trigger: "LEAD_FORM_SUBMITTED",
+    active: false,
+    actions: [
+      { id: "inicio", type: "wait", seconds: 10 },
+      { id: "msg1", name: "1ª mensagem", ...tpl(first) } as BotStep,
+      { id: "espera1", type: "wait_reply", timeoutSeconds: 8 * H, alignTo: "10:00", alignWeekends: true, onReply: "respondeu", onTimeout: "followup" },
+      { id: "followup", name: "Follow-up", ...tpl(followup) } as BotStep,
+      { id: "espera_fu", type: "wait_reply", timeoutSeconds: 3 * 24 * H, onReply: "respondeu", onTimeout: "sem_resposta" },
+      { id: "sem_resposta", name: "Não respondeu", type: "add_tag", tag: "sem resposta do bot" },
+      { id: "fim_sem_resposta", type: "end" },
+      { id: "respondeu", name: "Respondeu", type: "move_stage", stageName: "Qualificação" },
+      { id: "ligar_ia", name: "IA assume", type: "ai_on", onOff: "sem_ia" },
+      { id: "fim", type: "end" },
+      { id: "sem_ia", type: "notify", to: "Daniel", text: "{{primeiro_nome}} respondeu o bot do site, mas a IA não está no Responde sozinha. Responda à mão:\n{{respostas}}" },
+      { id: "fim_sem_ia", type: "end" },
+    ],
+  };
+}
+
+/** WhatsApp + IA: quem chama direto no WhatsApp já é atendido pela IA, que qualifica até a reunião. */
+export function whatsappAiPreset(): Partial<Bot> {
+  return {
+    name: "WhatsApp + IA",
+    description: "Quem chama direto no WhatsApp é atendido pela IA desde a 1ª mensagem",
+    trigger: "WHATSAPP_FIRST_MESSAGE",
+    active: false,
+    actions: [
+      { id: "inicio", type: "wait", seconds: 5 },
+      { id: "ligar_ia", name: "IA assume", type: "ai_on", onOff: "sem_ia" },
+      { id: "fim", type: "end" },
+      { id: "sem_ia", type: "notify", to: "Daniel", text: "{{primeiro_nome}} chamou direto no WhatsApp, mas a IA não está no Responde sozinha. Responda à mão." },
+      { id: "fim_sem_ia", type: "end" },
+    ],
   };
 }
 

@@ -6,6 +6,7 @@ import { NotifyService } from '../notifications/notify.service';
 import { phoneVariants, toBrDigits } from '../../common/phone.util';
 import { MEETING_EVENTS, appUrl } from '../scheduling/scheduling.service';
 import { askClaude } from '../contacts/claude';
+import { loadAgentConfig } from '../ai-agent/agent-context';
 import {
   AutomationConditions, AutomationStep, DEFAULT_BOOKING_TIMEOUT_S, DEFAULT_MEETING_STATUS_TIMEOUT_S, MEETING_LATE_GRACE_MS, Reminder, StepTarget, WINDOW_MS,
   CANDIDATE_REPLY, DECLINED_STEP, NEW_CONTACT_MS, bookingLinkStep, businessHours, isFormPrefill, declinedReply, dueReminder, giveUpAfter, meetingWaitAt, originFromAnswer, AI_ORIGINS, originFromText, originLabel, salesChannelPhrase, sameAnswer, waitPlan, waitReplyTarget, waitUntil, wantsBookingLink, extractInstagramHandle,
@@ -803,6 +804,25 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
           i = indexOf(steps, c && (await this.nameKnown(run.tenantId, c)) ? step.onKnown : step.onUnknown, i);
           if (i !== END) await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepIndex: i } });
           continue;
+        }
+
+        if (step.type === 'ai_on') {
+          // Liga a IA nesta conversa e o bot sai. Com a IA desligada no canal, segue pelo caminho "IA desligada".
+          const conv = conversationId
+            ? await this.prisma.conversation.findUnique({ where: { id: conversationId }, select: { id: true, channel: true } })
+            : await this.prisma.conversation.findFirst({ where: { tenantId: run.tenantId, contactId: run.contactId, channel: 'WHATSAPP' }, orderBy: { updatedAt: 'desc' }, select: { id: true, channel: true } });
+          const { channels } = await loadAgentConfig(this.prisma, run.tenantId);
+          const mode = conv?.channel === 'INSTAGRAM' ? channels.instagram : channels.whatsapp;
+          if (!conv || mode !== 'auto') {
+            this.logger.log(`[Bots] Sessão ${run.id}: IA não está no "Responde sozinha", segue sem ela`);
+            i = step.onOff ? indexOf(steps, step.onOff, i) : END;
+            if (i !== END) await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepIndex: i } });
+            continue;
+          }
+          await finish('HANDED_OFF');
+          this.logger.log(`[Bots] Sessão ${run.id}: passou a conversa para a IA`);
+          this.events.emit('ai.takeover', { tenantId: run.tenantId, conversationId: conv.id });
+          return;
         }
 
         if (step.type === 'goto' || step.type === 'end') {

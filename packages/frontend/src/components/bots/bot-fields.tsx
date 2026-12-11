@@ -3,7 +3,7 @@
 import { useState } from "react";
 import {
   X, Timer, MessageSquare, MessageCircle, FileText, ArrowRightLeft, MousePointerClick, Tag, Bell, CornerDownRight, StopCircle, Compass, MapPin, Instagram, UserRound,
-  CalendarClock, CalendarCheck, CalendarPlus, Wallet,
+  CalendarClock, CalendarCheck, CalendarPlus, Wallet, Sparkles,
 } from "lucide-react";
 import type { WaTemplate } from "@/components/whatsapp/templates";
 import { BotReminder, BotStep, LeadOrigin, ORIGIN_LABEL, fmtDuration, templateStep } from "./bot-api";
@@ -24,6 +24,7 @@ export const STEP_META: Record<StepType, { label: string; icon: (cls?: string) =
   check_instagram: { label: "Já temos o @ do Instagram?", icon: (c = "w-3.5 h-3.5") => <Instagram className={c} />, color: "bg-pink-50 text-pink-600", head: "bg-pink-500" },
   check_name: { label: "Já sabemos o nome?", icon: (c = "w-3.5 h-3.5") => <UserRound className={c} />, color: "bg-violet-50 text-violet-700", head: "bg-violet-500" },
   set_origin: { label: "Gravar origem", icon: (c = "w-3.5 h-3.5") => <MapPin className={c} />, color: "bg-teal-50 text-teal-700", head: "bg-teal-600" },
+  ai_on: { label: "Ligar a IA", icon: (c = "w-3.5 h-3.5") => <Sparkles className={c} />, color: "bg-fuchsia-50 text-fuchsia-700", head: "bg-fuchsia-600" },
   goto: { label: "Ir para", icon: (c = "w-3.5 h-3.5") => <CornerDownRight className={c} />, color: "bg-purple-50 text-purple-600", head: "bg-purple-500" },
   end: { label: "Encerrar o bot", icon: (c = "w-3.5 h-3.5") => <StopCircle className={c} />, color: "bg-red-50 text-red-600", head: "bg-red-500" },
   wait_meeting: { label: "Esperar o horário da reunião", icon: (c = "w-3.5 h-3.5") => <CalendarClock className={c} />, color: "bg-sky-50 text-sky-700", head: "bg-sky-600" },
@@ -46,6 +47,7 @@ export const NEW_STEP: Record<StepType, () => BotStep> = {
   check_instagram: () => ({ type: "check_instagram" }),
   check_name: () => ({ type: "check_name" }),
   set_origin: () => ({ type: "set_origin", origin: "ORGANIC" }),
+  ai_on: () => ({ type: "ai_on" }),
   goto: () => ({ type: "goto" }),
   end: () => ({ type: "end" }),
   wait_meeting: () => ({ type: "wait_meeting", seconds: 3600, when: "before" }),
@@ -97,6 +99,7 @@ export function stepSummary(s: BotStep): string {
     case "check_instagram": return "Desvia quem já tem o @ gravado no contato, para não perguntar de novo";
     case "check_name": return "Nome do formulário ou já perguntado segue direto; nome do perfil do WhatsApp vai para a pergunta";
     case "set_origin": return `Origem: ${ORIGIN_LABEL[s.origin]}${s.source ? ` (${s.source})` : ""}`;
+    case "ai_on": return "A IA assume a conversa e o bot sai. Se a IA não estiver no Responde sozinha, segue pela saída \"IA desligada\"";
     case "end": return "O bot termina aqui";
     case "wait_meeting": return `Até ${fmtDuration(s.seconds)} ${s.when === "before" ? "antes" : "depois"} do início da reunião`;
     case "meeting_status": return `Espera o time marcar em Agenda → Reuniões (até ${fmtDuration(s.timeoutSeconds || 24 * 3600)} depois do fim)`;

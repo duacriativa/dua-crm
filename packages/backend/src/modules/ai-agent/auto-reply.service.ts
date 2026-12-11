@@ -5,7 +5,7 @@ import { WhatsAppCloudService } from '../whatsapp-cloud/whatsapp-cloud.service';
 import { InstagramService } from '../instagram/instagram.service';
 import { NotifyService } from '../notifications/notify.service';
 import {
-  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, dropRepeats, buildTranscript, followUpDue, followUpHourOk, isAiSender,
+  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, contactFacts, dropRepeats, buildTranscript, followUpDue, followUpHourOk, isAiSender,
   loadAgentConfig, loadKnowledgeText, parseAgentReply, typingDelayMs,
 } from './agent-context';
 import { callAgent, recordUsage } from './agent-llm';
@@ -179,6 +179,17 @@ ${ask} Responda só com o texto do balão.`,
     await this.onInbound(e);
   }
 
+  /** Um bot chegou na etapa "Ligar a IA": ela assume a conversa (e responde já, se o cliente estiver esperando). */
+  @OnEvent('ai.takeover', { async: true })
+  async onTakeover(e: InboundEvent) {
+    try {
+      await this.setActive(e.tenantId, e.conversationId, true);
+      this.logger.log(`Conversa ${e.conversationId}: bot passou a conversa, IA assumiu`);
+    } catch (err: any) {
+      this.logger.error(`Falha ao passar a conversa ${e.conversationId} para a IA: ${err.message}`);
+    }
+  }
+
   /** Alguém da equipe escreveu (pelo CRM ou pelo app): a IA sai da conversa. */
   @OnEvent('conversation.human_message', { async: true })
   async onHuman(e: InboundEvent) {
@@ -255,6 +266,7 @@ ${ask} Responda só com o texto do balão.`,
     ]);
     const transcript = buildTranscript(recent, config.name);
     const profile = conv.contact.name ? `\nNome no perfil do cliente: ${conv.contact.name} (use o primeiro nome com naturalidade; se parecer nome de loja ou apelido estranho, não use).` : '';
+    const facts = contactFacts(conv.contact);
     // "digitando…" enquanto a IA pensa a resposta
     if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
     const previousAi = recent.filter((m) => m.direction === 'OUTBOUND' && isAiSender(m.senderName)).map((m) => m.content || '');
@@ -262,7 +274,7 @@ ${ask} Responda só com o texto do balão.`,
       const { text, usage } = await callAgent({
         model: config.model,
         system: buildAgentSystem(config, knowledge, { chat: true }),
-        prompt: `Conversa até agora:${profile}\n${transcript}\n\nEscreva a próxima resposta de ${config.name}.${extra} Responda só com o texto dos balões.`,
+        prompt: `Conversa até agora:${profile}${facts}\n${transcript}\n\nEscreva a próxima resposta de ${config.name}.${extra} Responda só com o texto dos balões.`,
       });
       await recordUsage(this.prisma, conv.tenantId, 'reply', usage);
       const parsed = parseAgentReply(text);
