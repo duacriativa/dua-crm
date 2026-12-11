@@ -66,11 +66,13 @@ export class AutomationsController {
   @Get()
   async list(@Request() req: any) {
     const tenantId = req.user.tenantId;
-    const [automations, byStatus, sums, replied] = await Promise.all([
+    const since30 = new Date(Date.now() - 30 * 24 * 3600_000);
+    const [automations, byStatus, sums, replied, entered] = await Promise.all([
       this.prisma.automation.findMany({ where: { tenantId }, orderBy: { createdAt: 'asc' } }),
       this.prisma.automationRun.groupBy({ by: ['automationId', 'status'], where: { tenantId }, _count: { _all: true } }),
       this.prisma.automationRun.groupBy({ by: ['automationId'], where: { tenantId }, _sum: { sentCount: true }, _max: { startedAt: true } }),
       this.prisma.automationRun.groupBy({ by: ['automationId'], where: { tenantId, repliedAt: { not: null } }, _count: { _all: true } }),
+      this.prisma.automationRun.groupBy({ by: ['automationId'], where: { tenantId, isTest: false, startedAt: { gte: since30 } }, _count: { _all: true } }),
     ]);
     return automations.map((a) => {
       const counts: Record<string, number> = {};
@@ -88,6 +90,7 @@ export class AutomationsController {
           sent: sum?._sum.sentCount ?? 0,
           replied: replied.find((r) => r.automationId === a.id)?._count._all ?? 0,
           lastRunAt: sum?._max.startedAt ?? null,
+          entered30d: entered.find((r) => r.automationId === a.id)?._count._all ?? 0,
         },
       };
     });
@@ -170,15 +173,23 @@ export class AutomationsController {
       data.name = String(body.name).trim();
     }
     if (body.description !== undefined) data.description = String(body.description || '').trim() || null;
+    // Trocar o gatilho só sem ninguém no meio do fluxo (as sessões dependem dele)
+    if (body.trigger !== undefined && body.trigger !== current.trigger) {
+      if (!TRIGGERS.includes(body.trigger)) throw new BadRequestException('Gatilho ainda não disponível.');
+      const running = await this.prisma.automationRun.count({ where: { automationId: id, status: { in: ACTIVE }, isTest: false } });
+      if (running) throw new BadRequestException('Não dá para trocar o gatilho com sessões em andamento.');
+      data.trigger = body.trigger;
+    }
+    const trigger: string = data.trigger ?? current.trigger;
     if (body.active !== undefined) data.active = body.active === true;
     const willBeActive = data.active ?? current.active;
     if (body.conditions !== undefined) data.conditions = conditionsOf(body.conditions, willBeActive);
     // Ligar exige os lembretes completos (template escolhido)
     else if (willBeActive && !current.active) conditionsOf(current.conditions, true);
-    if (body.actions !== undefined) data.actions = stepsOrThrow(body.actions, willBeActive, current.trigger);
+    if (body.actions !== undefined) data.actions = stepsOrThrow(body.actions, willBeActive, trigger);
     // Ligar exige os passos completos (template escolhido, etapa etc.)
-    else if (willBeActive && !current.active) stepsOrThrow(current.actions, true, current.trigger);
-    await this.checkStage(tenantId, current.trigger, (data.conditions ?? current.conditions ?? {}) as any, willBeActive);
+    else if ((willBeActive && !current.active) || data.trigger) stepsOrThrow(current.actions, willBeActive, trigger);
+    await this.checkStage(tenantId, trigger, (data.conditions ?? current.conditions ?? {}) as any, willBeActive);
 
     const updated = await this.prisma.automation.update({ where: { id }, data });
     // Pausar encerra as sessões em andamento (senão elas voltariam fora de contexto ao religar)
