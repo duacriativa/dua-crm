@@ -1,43 +1,38 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import ReactFlow, {
-  Background, Controls, MiniMap, Handle, Position, MarkerType, useNodesInitialized, useReactFlow,
-  type Connection, type Edge, type EdgeChange, type Node, type NodeChange, type NodeProps,
-} from "reactflow";
-import "reactflow/dist/style.css";
-import * as dagre from "@dagrejs/dagre";
-import { ArrowLeft, Flame, FlaskConical, LayoutGrid, Loader2, Plus, Repeat, Save, Send, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  AlertTriangle, ArrowLeft, ChevronDown, CornerDownRight, Flag, FlaskConical, Loader2, MoreVertical, Plus, Repeat, Send, Settings, Trash2, X, Zap,
+} from "lucide-react";
 import { authFetch } from "@/lib/auth-fetch";
 import { fetchTemplates, type WaTemplate } from "@/components/whatsapp/templates";
 import { Bot, BotReminder, BotRun, BotStep, BotStepStat, BotStepStats, MEETING_STEP_TYPES, botsApi, newStepId } from "./bot-api";
 import {
-  BotGraph, OutKind, Output, landAt, linkKey, linkOf, outputsOf, removeButton, removeNode, toGraph, toSteps,
+  BotGraph, OutKind, deleteStep, flowLayout, insertStep, isLinear, landAt, linkKey, linkOf, outputsOf, removeButton, toGraph, toSteps, toStepsStable, withIds,
 } from "./bot-graph";
 import { NEW_STEP, RUN_STATUS, ReminderFields, STEP_META, Stage, StepFields, StepType, inp, stepSummary, stepTitle } from "./bot-fields";
 
-/* Editor visual dos bots (estilo Salesbot do Kommo): cada passo é um cartão e cada saída uma seta. */
+/*
+  Editor dos bots em fluxo vertical (como a "Nova automação" do Cashing): o gatilho no topo,
+  os passos de cima para baixo com "+" entre eles e os desvios em abas dentro do fluxo.
+  Passos em que chegam vários caminhos viram "caminhos compartilhados" no fim, com atalhos.
+  O formato salvo (`actions`) é o mesmo de sempre; ver bot-graph.ts.
+*/
 
-const START = "__start";
-const NODE_W = 280;
 const ACTIVE = ["RUNNING", "WAITING_REPLY"];
-
-const KIND_COLOR: Record<OutKind, string> = {
-  next: "#9ca3af", reply: "#16a34a", timeout: "#f97316", button: "#6366f1", other: "#a855f7",
+const RULE_STEPS: Record<string, string> = {
+  pediu_link: "O bot pula para cá quando a pessoa pede o link de agendamento",
+  recusou: "O bot pula para cá quando a pessoa recusa num lembrete",
 };
 
-type Pos = { x: number; y: number };
-interface NodeStat { now: number; ended: number; by: Record<string, number> }
-interface StepNodeData {
-  step: BotStep;
-  outputs: (Output & { target: string | null })[];
-  stat?: NodeStat;
-  visited: number; // sessões que passaram por aqui
-  tracked: number; // sessões com histórico de passos (base do %)
-}
+const KIND_TONE: Record<OutKind, string> = {
+  next: "text-gray-600", reply: "text-green-700", timeout: "text-orange-600", button: "text-indigo-700", other: "text-purple-700",
+};
 
-/** Sessões por cartão a partir do passo atual de cada sessão (índice do array salvo). */
+interface NodeStat { now: number; ended: number; by: Record<string, number> }
+
+/** Sessões por passo a partir do passo atual de cada sessão (índice do array salvo). */
 function statsByNode(saved: BotStep[], stats: BotStepStat[]) {
   const res: Record<string, NodeStat> = {};
   for (const g of stats) {
@@ -54,89 +49,21 @@ function statsByNode(saved: BotStep[], stats: BotStepStat[]) {
   return res;
 }
 
-/** Altura aproximada do cartão (antes do React Flow medir). */
-function estimateHeight(s: BotStep) {
-  const lines = Math.min(5, Math.ceil(stepSummary(s).length / 38) + (stepSummary(s).match(/\n/g)?.length ?? 0));
-  return 44 + lines * 16 + 16 + outputsOf(s).length * 26 + 28;
-}
-
-function layout(g: BotGraph, size: (s: BotStep) => { w: number; h: number }): Record<string, Pos> {
-  const dg = new dagre.graphlib.Graph();
-  dg.setGraph({ rankdir: "LR", nodesep: 36, ranksep: 110, marginx: 20, marginy: 20 });
-  dg.setDefaultEdgeLabel(() => ({}));
-  dg.setNode(START, { width: 220, height: 70 });
-  for (const n of g.nodes) { const { w, h } = size(n); dg.setNode(n.id!, { width: w, height: h }); }
-  if (g.start) dg.setEdge(START, g.start);
-  for (const n of g.nodes) {
-    for (const o of outputsOf(n)) {
-      const t = linkOf(g, n.id!, o.handle).target;
-      if (t && t !== n.id) dg.setEdge(n.id!, t);
-    }
+/** O que falta num passo para o bot poder ligar (null = completo). */
+function missingOf(s: BotStep, stages: Stage[]): string | null {
+  switch (s.type) {
+    case "send_template": return s.templateName ? null : "escolher o template";
+    case "send_text": return s.text?.trim() ? null : "escrever a mensagem";
+    case "send_buttons":
+      if (!s.text?.trim()) return "escrever a mensagem";
+      return s.buttons.length && s.buttons.every((b) => b.title.trim()) ? null : "dar nome a todos os botões";
+    case "wait_reply": return s.buttons && !s.buttons.every((b) => b.title.trim()) ? "dar nome a todos os botões" : null;
+    case "move_stage": return s.stageId || s.stageName ? (stages.length && s.stageId && !stages.some((x) => x.id === s.stageId) ? "escolher a etapa de novo (a antiga sumiu)" : null) : "escolher a etapa do funil";
+    case "add_tag": return s.tag?.trim() ? null : "escrever a etiqueta";
+    case "notify": return s.text?.trim() ? null : "escrever o aviso";
+    default: return null;
   }
-  dagre.layout(dg);
-  const out: Record<string, Pos> = {};
-  for (const n of g.nodes) {
-    const d = dg.node(n.id!);
-    out[n.id!] = { x: Math.round(d.x - d.width / 2), y: Math.round(d.y - d.height / 2) };
-  }
-  return out;
 }
-
-// ── Cartões ──────────────────────────────────────────────────────────────────
-
-const StepNode = memo(function StepNode({ data, selected }: NodeProps<StepNodeData>) {
-  const { step, outputs, stat, visited, tracked } = data;
-  const meta = STEP_META[step.type];
-  const summary = stepSummary(step);
-  return (
-    <div className={`bg-white rounded-xl border shadow-sm text-gray-900 ${selected ? "border-brand-500 ring-2 ring-brand-200" : "border-gray-200"}`} style={{ width: NODE_W }}>
-      <Handle type="target" position={Position.Left} style={{ top: 20, width: 10, height: 10, background: "#64748b" }} />
-      <div className={`flex items-center gap-2 px-3 py-2 rounded-t-xl text-white ${meta.head}`}>
-        {meta.icon("w-3.5 h-3.5 shrink-0")}
-        <span className="text-xs font-semibold truncate">{step.name || meta.label}</span>
-        {step.name && <span className="ml-auto text-[10px] opacity-80 shrink-0">{meta.label}</span>}
-      </div>
-      {step.type !== "end" && (
-        <p className={`px-3 pt-2 text-xs whitespace-pre-wrap line-clamp-5 ${/não escolhid|vazia/.test(summary) ? "text-red-500" : "text-gray-600"}`}>{summary}</p>
-      )}
-      <div className="pt-1.5 pb-1">
-        {outputs.map((o) => (
-          <div key={o.handle} className="relative flex items-center justify-end gap-1.5 pl-3 pr-4 py-1 text-[11px]">
-            {o.kind === "button" && <span className="px-1.5 py-0.5 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 truncate">{o.label}</span>}
-            {o.kind !== "button" && <span className="text-gray-500">{o.label}</span>}
-            {!o.target && <span className="text-[10px] text-red-600 dark:text-red-400">→ encerra</span>}
-            <Handle type="source" id={o.handle} position={Position.Right} style={{ right: -6, width: 10, height: 10, background: KIND_COLOR[o.kind] }} />
-          </div>
-        ))}
-      </div>
-      <div className="flex items-center gap-2 px-3 py-1.5 border-t border-gray-100 text-[10px] text-muted-foreground"
-        title={stat ? Object.entries(stat.by).map(([s, n]) => `${RUN_STATUS[s]?.label ?? s}: ${n}`).join("\n") : "Nenhuma sessão parou aqui"}>
-        <span className={visited ? "text-gray-700 font-semibold" : ""} title="Sessões que passaram por este passo">
-          Passaram {visited}{tracked ? ` · ${Math.round((visited / tracked) * 100)}%` : ""}
-        </span>
-        <span>·</span>
-        <span className={stat?.now ? "text-blue-600 font-semibold" : ""}>{stat?.now ?? 0} agora</span>
-        <span>·</span>
-        <span className={stat?.ended ? "text-gray-600 font-semibold" : ""}>{stat?.ended ?? 0} pararam</span>
-      </div>
-    </div>
-  );
-});
-
-const StartNode = memo(function StartNode({ data }: NodeProps<{ label: string; total: number }>) {
-  return (
-    <div className="bg-white rounded-xl border-2 border-purple-300 shadow-sm px-3 py-2 text-gray-900" style={{ width: 220 }}>
-      <div className="flex items-center gap-2 text-xs font-semibold text-purple-700"><Flame className="w-3.5 h-3.5" /> Início</div>
-      <p className="text-xs text-gray-600 mt-1">{data.label}</p>
-      <p className="text-[10px] text-muted-foreground mt-1">{data.total} sessões (sem testes)</p>
-      <Handle type="source" id="start" position={Position.Right} style={{ width: 10, height: 10, background: "#a855f7" }} />
-    </div>
-  );
-});
-
-const nodeTypes = { step: StepNode, start: StartNode };
-
-// ── Editor ───────────────────────────────────────────────────────────────────
 
 function listLabel(s: BotStep) {
   if (s.name) return s.name;
@@ -144,26 +71,112 @@ function listLabel(s: BotStep) {
   return `${STEP_META[s.type].label}: ${sum.length > 40 ? `${sum.slice(0, 40)}…` : sum}`;
 }
 
+const shortTitle = (s: BotStep) => {
+  if (s.name) return s.name;
+  const sum = stepSummary(s).replace(/\s+/g, " ").trim();
+  return sum ? (sum.length > 60 ? `${sum.slice(0, 60)}…` : sum) : STEP_META[s.type].label;
+};
+
+// ── Peças do fluxo ───────────────────────────────────────────────────────────
+
+/** "+" entre dois passos: abre a lista de tipos de passo. */
+function AddButton({ onPick, meeting, label }: { onPick: (t: StepType) => void; meeting: boolean; label?: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div ref={ref} className="relative flex flex-col items-center">
+      <div className="w-px h-3 bg-gray-200" />
+      {label ? (
+        <button onClick={() => setOpen((v) => !v)} className="text-sm font-medium text-brand-600 hover:text-brand-700 px-2 py-1">{label}</button>
+      ) : (
+        <button onClick={() => setOpen((v) => !v)} title="Adicionar passo aqui"
+          className="w-6 h-6 rounded-full border border-gray-200 bg-white text-gray-400 hover:text-brand-600 hover:border-brand-300 flex items-center justify-center">
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      )}
+      <div className="w-px h-3 bg-gray-200" />
+      {open && (
+        <div className="absolute top-9 z-30 bg-white border border-gray-200 rounded-xl shadow-lg py-1 w-64 max-h-80 overflow-y-auto">
+          {(Object.keys(STEP_META) as StepType[]).filter((t) => t !== "goto" && (meeting || !MEETING_STEP_TYPES.includes(t))).map((t) => (
+            <button key={t} onClick={() => { setOpen(false); onPick(t); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 text-left">
+              <span className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${STEP_META[t].color}`}>{STEP_META[t].icon()}</span>
+              {STEP_META[t].label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StepCard({ step, missing, stat, visited, selected, onClick }: {
+  step: BotStep; missing: string | null; stat?: NodeStat; visited: number; selected: boolean; onClick: () => void;
+}) {
+  const meta = STEP_META[step.type];
+  const summary = stepSummary(step);
+  return (
+    <button id={`step-${step.id}`} onClick={onClick}
+      className={`w-full text-left bg-white rounded-2xl border px-4 py-3 flex gap-3 transition-shadow hover:shadow-sm ${
+        selected ? "border-brand-500 ring-2 ring-brand-200" : missing ? "border-amber-300" : "border-gray-200"}`}>
+      <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${meta.color}`}>{meta.icon("w-4 h-4")}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[10px] font-semibold uppercase tracking-wide text-gray-400">{meta.label}</span>
+        {step.name && <span className="block text-sm font-semibold text-gray-900">{step.name}</span>}
+        {step.type !== "end" && summary && (
+          <span className={`block text-xs whitespace-pre-wrap line-clamp-3 ${step.name ? "text-gray-500 mt-0.5" : "text-sm text-gray-800 font-medium"}`}>{summary}</span>
+        )}
+        {missing && <span className="flex items-center gap-1 text-[11px] text-amber-700 mt-1"><AlertTriangle className="w-3 h-3" /> Falta {missing}</span>}
+        {(visited > 0 || stat) && (
+          <span className="flex items-center gap-2 mt-1.5 text-[11px] text-gray-500">
+            {stat?.now ? <span className="px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 font-medium">{stat.now} aqui agora</span> : null}
+            {visited > 0 && <span>{visited} passaram</span>}
+            {stat?.ended ? <span>· {stat.ended} pararam aqui</span> : null}
+          </span>
+        )}
+      </span>
+      <MoreVertical className="w-4 h-4 text-gray-300 shrink-0" />
+    </button>
+  );
+}
+
+function JumpChip({ label, onGo }: { label: string; onGo: () => void }) {
+  return (
+    <button onClick={onGo} className="flex items-center gap-1.5 text-xs text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-100 rounded-full px-3 py-1.5 max-w-full">
+      <CornerDownRight className="w-3.5 h-3.5 shrink-0" />
+      <span className="truncate">Segue para «{label}»</span>
+    </button>
+  );
+}
+
+const End = () => <p className="flex items-center gap-1 text-xs text-gray-400"><Flag className="w-3 h-3" /> Fim</p>;
+
+// ── Editor ───────────────────────────────────────────────────────────────────
+
 export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<Bot | null> }) {
   const router = useRouter();
-  const rf = useReactFlow();
-  const initialized = useNodesInitialized();
 
-  const [saved, setSaved] = useState<BotStep[]>(bot.actions);
-  const [graph, setGraph] = useState<BotGraph>(() => toGraph(bot.actions));
-  const [pos, setPos] = useState<Record<string, Pos>>({});
-  const posRef = useRef(pos);
-  posRef.current = pos;
-  const needsLayout = useRef(false);
+  const [saved, setSaved] = useState<BotStep[]>(() => withIds(bot.actions));
+  const [graph, setGraph] = useState<BotGraph>(() => toGraph(saved));
   const [selected, setSelected] = useState<string | null>(null);
+  const [tabs, setTabs] = useState<Record<string, string>>({});
+  const [flash, setFlash] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
 
   const [name, setName] = useState(bot.name);
   const [description, setDescription] = useState(bot.description ?? "");
+  const [descOpen, setDescOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [onlyPhones, setOnlyPhones] = useState((bot.conditions?.onlyPhones ?? []).join("\n"));
   const [reminders, setReminders] = useState<BotReminder[]>(bot.conditions?.reminders ?? []);
   const [giveUpSeconds, setGiveUpSeconds] = useState(bot.conditions?.giveUpSeconds);
   const [stageId, setStageId] = useState(bot.conditions?.stageId ?? "");
+  const [activeOnSave, setActiveOnSave] = useState(bot.active);
   const isMeetingBot = bot.trigger === "MEETING_SCHEDULED";
   const isStageBot = bot.trigger === "LEAD_STAGE_ENTERED";
   const [templates, setTemplates] = useState<WaTemplate[]>([]);
@@ -175,22 +188,15 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
   const [error, setError] = useState("");
   const [testPhone, setTestPhone] = useState("");
   const [testMsg, setTestMsg] = useState("");
-  const [addOpen, setAddOpen] = useState(false);
 
-  // Posições salvas; quem não tem passa pelo auto-layout
   const reset = useCallback((actions: BotStep[]) => {
-    const g = toGraph(actions);
-    const auto = layout(g, (s) => ({ w: NODE_W, h: estimateHeight(s) }));
-    const p: Record<string, Pos> = {};
-    for (const n of g.nodes) p[n.id!] = n.pos ?? auto[n.id!];
-    needsLayout.current = g.nodes.some((n) => !n.pos);
-    setSaved(actions);
-    setGraph(g);
-    setPos(p);
+    const s = withIds(actions);
+    setSaved(s);
+    setGraph(toGraph(s));
     setDirty(false);
   }, []);
 
-  useEffect(() => { reset(bot.actions); }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reset(bot.actions); setActiveOnSave(bot.active); }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadRuns = useCallback(() => {
     botsApi.runs(bot.id).then(setRuns).catch(() => {});
@@ -208,38 +214,6 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
     return () => clearInterval(t);
   }, [loadRuns]);
 
-  // Depois que o React Flow mede os cartões: refaz o layout com as alturas reais (se faltava posição)
-  // e abre mostrando o começo do fluxo num zoom legível
-  const opened = useRef(false);
-  useEffect(() => {
-    if (!initialized || opened.current) return;
-    opened.current = true;
-    let p = pos;
-    if (needsLayout.current) {
-      needsLayout.current = false;
-      const measured = Object.fromEntries(rf.getNodes().map((n) => [n.id, n.height ?? 0]));
-      const auto = layout(graph, (s) => ({ w: NODE_W, h: measured[s.id!] || estimateHeight(s) }));
-      p = { ...pos };
-      for (const n of graph.nodes) if (!n.pos) p[n.id!] = auto[n.id!];
-      setPos(p);
-    }
-    setTimeout(() => focusStart(p), 50);
-  }, [initialized]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /** Enquadra o início e os primeiros cartões à esquerda, num zoom em que dá para ler. */
-  const focusStart = (p: Record<string, Pos>) => {
-    const pts = Object.entries(p).sort((a, b) => a[1].x - b[1].x).slice(0, 5);
-    const box = document.querySelector(".react-flow")?.getBoundingClientRect();
-    if (!pts.length || !box) return;
-    const h = (id: string) => rf.getNode(id)?.height ?? 200;
-    const minX = pts[0][1].x - 300;
-    const maxX = Math.max(...pts.map(([, q]) => q.x + NODE_W));
-    const minY = Math.min(...pts.map(([, q]) => q.y));
-    const maxY = Math.max(...pts.map(([id, q]) => q.y + h(id)));
-    const zoom = Math.max(0.7, Math.min(1, (box.width - 40) / (maxX - minX), (box.height - 40) / (maxY - minY)));
-    rf.setViewport({ x: 20 - minX * zoom, y: box.height / 2 - ((minY + maxY) / 2) * zoom, zoom });
-  };
-
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
@@ -248,137 +222,101 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
   }, [dirty]);
 
   const change = (fn: (g: BotGraph) => BotGraph) => { setGraph(fn); setDirty(true); };
+  const touch = () => setDirty(true);
   const setStep = (id: string, patch: Partial<BotStep>) =>
     change((g) => ({ ...g, nodes: g.nodes.map((n) => (n.id === id ? ({ ...n, ...patch } as BotStep) : n)) }));
   const setLink = (id: string, handle: string, target: string | null) =>
-    change((g) => (id === START ? { ...g, start: target } : { ...g, links: { ...g.links, [linkKey(id, handle)]: { target, implicit: false } } }));
+    change((g) => ({ ...g, links: { ...g.links, [linkKey(id, handle)]: { target, implicit: false } } }));
 
+  const byId = useMemo(() => new Map(graph.nodes.map((n) => [n.id!, n])), [graph]);
+  const layout = useMemo(() => {
+    const l = flowLayout(graph);
+    // Caminhos compartilhados na ordem em que estão no bot (os passos novos por último)
+    const pos = new Map(saved.map((s, i) => [s.id, i]));
+    const at = (id: string) => pos.get(id) ?? Infinity;
+    return { ...l, blocks: [...l.blocks].sort((a, b) => at(a) - at(b)) };
+  }, [graph, saved]);
   const nodeStats = useMemo(() => statsByNode(saved, stepStats.runs), [saved, stepStats]);
   const total = useMemo(() => stepStats.runs.reduce((a, s) => a + s.count, 0), [stepStats]);
 
-  const nodes: Node[] = useMemo(() => {
-    const startPos = graph.start && pos[graph.start] ? pos[graph.start] : { x: 0, y: 0 };
-    return [
-      { id: START, type: "start", position: { x: startPos.x - 300, y: startPos.y }, data: { label: bot.triggerLabel, total }, draggable: false, selectable: false },
-      ...graph.nodes.map((s) => ({
-        id: s.id!,
-        type: "step",
-        position: pos[s.id!] ?? { x: 0, y: 0 },
-        selected: selected === s.id,
-        deletable: false, // Delete só tira setas (excluir passo fica no painel)
-        data: {
-          step: s,
-          outputs: outputsOf(s).map((o) => ({ ...o, target: linkOf(graph, s.id!, o.handle).target })),
-          stat: nodeStats[s.id!],
-          visited: stepStats.visited[s.id!] ?? 0,
-          tracked: stepStats.tracked,
-        } satisfies StepNodeData,
-      })),
-    ];
-  }, [graph, pos, selected, nodeStats, stepStats, total, bot.triggerLabel]);
-
-  const edges: Edge[] = useMemo(() => {
-    const out: Edge[] = [];
-    const mk = (id: string, source: string, sourceHandle: string, target: string, color: string): Edge => ({
-      id, source, sourceHandle, target, type: "smoothstep", style: { stroke: color, strokeWidth: 1.8 },
-      markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 16 }, pathOptions: { borderRadius: 12 },
-    } as Edge);
-    if (graph.start) out.push(mk(`${START}|start`, START, "start", graph.start, KIND_COLOR.other));
+  // O que falta para ligar
+  const missing = useMemo(() => {
+    const list: { text: string; id?: string }[] = [];
+    if (isStageBot && !stageId) list.push({ text: "Escolha a etapa do funil que dispara o bot" });
+    if (!graph.start) list.push({ text: "Adicione pelo menos um passo depois do gatilho" });
     for (const n of graph.nodes) {
-      for (const o of outputsOf(n)) {
-        const t = linkOf(graph, n.id!, o.handle).target;
-        if (t) out.push(mk(linkKey(n.id!, o.handle), n.id!, o.handle, t, KIND_COLOR[o.kind]));
-      }
+      const m = missingOf(n, stages);
+      if (m) list.push({ text: `${shortTitle(n)}: ${m}`, id: n.id });
     }
-    return out;
-  }, [graph]);
+    return list;
+  }, [graph, stages, isStageBot, stageId]);
+  const complete = missing.length === 0;
 
-  const onNodesChange = useCallback((changes: NodeChange[]) => {
-    for (const c of changes) {
-      if (c.type === "position" && c.position && c.id !== START) {
-        const prev = posRef.current[c.id];
-        if (prev && prev.x === c.position.x && prev.y === c.position.y) continue; // clique sem arrastar
-        setPos((p) => ({ ...p, [c.id]: c.position! }));
-        if (c.dragging) setDirty(true);
-      }
-      if (c.type === "select" && c.id !== START) setSelected((cur) => (c.selected ? c.id : cur === c.id ? null : cur));
-    }
-  }, []);
-
-  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
-    for (const c of changes) {
-      if (c.type !== "remove") continue;
-      const [src, handle] = c.id.split("|");
-      setLink(src, handle, null);
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const connect = (c: Connection) => {
-    if (!c.source || !c.target || c.source === c.target || c.target === START) return;
-    setLink(c.source, c.source === START ? "start" : c.sourceHandle ?? "next", c.target);
-  };
-  const onEdgeUpdate = (old: Edge, c: Connection) => {
-    if (!c.target || c.target === START || c.target === old.source) return;
-    setLink(old.source, old.source === START ? "start" : old.sourceHandle ?? "next", c.target);
+  const goTo = (id: string) => {
+    const el = document.getElementById(`step-${id}`) ?? document.getElementById(`bloco-${id}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlash(id);
+    setTimeout(() => setFlash((f) => (f === id ? null : f)), 1600);
   };
 
-  const addStep = (type: StepType) => {
-    setAddOpen(false);
+  /** Abre o passo: mostra a aba do desvio em que ele está e rola até ele. */
+  const openStep = (id: string) => {
+    const opened: Record<string, string> = {};
+    let cur = id;
+    for (let k = 0; k < 50; k++) {
+      const parent = graph.nodes.find((n) => outputsOf(n).some((o) => linkOf(graph, n.id!, o.handle).target === cur));
+      if (!parent || layout.isJump(cur)) break;
+      const h = outputsOf(parent).find((o) => linkOf(graph, parent.id!, o.handle).target === cur)!.handle;
+      if (!isLinear(parent)) opened[parent.id!] = h;
+      cur = parent.id!;
+    }
+    setTabs((t) => ({ ...t, ...opened }));
+    setSelected(id);
+    setTimeout(() => goTo(id), 50);
+  };
+
+  const add = (from: string | null, handle: string, type: StepType) => {
     const id = newStepId();
-    const step = { ...NEW_STEP[type](), id } as BotStep;
-    const from = selected ? graph.nodes.find((n) => n.id === selected) : undefined;
-    const base = from && pos[from.id!]
-      ? { x: pos[from.id!].x + NODE_W + 110, y: pos[from.id!].y }
-      : rf.screenToFlowPosition({ x: window.innerWidth / 2 - 300, y: window.innerHeight / 2 - 100 });
-    // Desce até achar espaço livre
-    while (Object.values(pos).some((q) => Math.abs(q.x - base.x) < NODE_W && Math.abs(q.y - base.y) < 140)) base.y += 160;
-    change((g) => {
-      const next: BotGraph = { ...g, nodes: [...g.nodes, step], start: g.start ?? id };
-      // Liga a primeira saída livre do cartão selecionado ao novo
-      const free = from && outputsOf(from).find((o) => !linkOf(g, from.id!, o.handle).target);
-      if (from && free) next.links = { ...g.links, [linkKey(from.id!, free.handle)]: { target: id, implicit: false } };
-      return next;
-    });
-    setPos((p) => ({ ...p, [id]: base }));
+    change((g) => insertStep(g, from, handle, { ...NEW_STEP[type](), id } as BotStep));
+    if (from && !isLinear(byId.get(from)!)) setTabs((t) => ({ ...t, [from]: handle }));
     setSelected(id);
   };
 
-  const deleteStep = (id: string) => {
-    if (!confirm("Excluir este passo? As setas que chegavam nele passam a encerrar o bot.")) return;
-    change((g) => removeNode(g, id));
+  const remove = (id: string) => {
+    const n = byId.get(id);
+    if (!n) return;
+    const msg = isLinear(n) || n.type === "end"
+      ? "Excluir este passo? Quem chegava nele segue para o passo seguinte."
+      : "Excluir este passo? Os desvios dele somem, e quem chegava nele passa a encerrar o bot.";
+    if (!confirm(msg)) return;
+    change((g) => deleteStep(g, id));
     setSelected(null);
-  };
-
-  const relayout = () => {
-    const measured = Object.fromEntries(rf.getNodes().map((n) => [n.id, n.height ?? 0]));
-    const p = layout(graph, (s) => ({ w: NODE_W, h: measured[s.id!] || estimateHeight(s) }));
-    setPos(p);
-    setDirty(true);
-    setTimeout(() => focusStart(p), 50);
   };
 
   const save = async () => {
     setError("");
+    const willBeActive = activeOnSave && complete;
     let actions: BotStep[];
     try {
-      actions = toSteps(graph, (id) => pos[id]);
+      // Com sessões em andamento, cada passo salvo fica na mesma posição do array
+      actions = bot.stats.active > 0 ? toStepsStable(graph, saved) : toSteps(graph);
     } catch (e: any) {
       setError(e.message);
       return;
     }
-    // Sessões em andamento guardam o índice do passo: mudar a ordem as faria pular de passo
-    const oldIdx = new Map(saved.map((s, i) => [s.id, i]));
-    const moved = actions.some((s, i) => oldIdx.has(s.id) && oldIdx.get(s.id) !== i) || actions.length < saved.length;
-    if (moved && bot.stats.active > 0 &&
-      !confirm(`Esta mudança reordena os passos e há ${bot.stats.active} sessão(ões) em andamento, que podem pular para outro passo. Salvar mesmo assim?`)) return;
+    if (bot.active && !willBeActive) {
+      const why = activeOnSave ? "Ainda falta completar o fluxo, então o bot vai ser salvo desligado." : "O bot vai ser salvo desligado.";
+      if (!confirm(`${why}${bot.stats.active ? ` Isso encerra ${bot.stats.active} sessão(ões) em andamento.` : ""} Continuar?`)) return;
+    }
     setSaving(true);
     try {
       await botsApi.update(bot.id, {
-        name, description, actions,
+        name, description, actions, active: willBeActive,
         conditions: { onlyPhones: onlyPhones.split(/[\n,;]+/).map((p) => p.trim()).filter(Boolean), reminders, giveUpSeconds, ...(isStageBot && stageId ? { stageId } : {}) },
       });
       const fresh = await onSaved();
       reset(fresh?.actions ?? actions);
+      setActiveOnSave(fresh?.active ?? willBeActive);
       loadRuns();
     } catch (e: any) {
       setError(e.message);
@@ -404,77 +342,314 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
     router.push("/dashboard/bots");
   };
 
-  const sel = selected ? graph.nodes.find((n) => n.id === selected) : undefined;
+  /** Nome de um caminho compartilhado: uma espera sem nome leva junto o passo seguinte ("Esperar 30 s e Momento da marca"). */
+  const jumpLabel = (id: string) => {
+    const n = byId.get(id);
+    if (!n) return "";
+    const next = n.type === "wait" && !n.name ? linkOf(graph, id, "next").target : null;
+    const after = next ? byId.get(next) : undefined;
+    return after ? `${shortTitle(n)}, depois ${shortTitle(after)}` : shortTitle(n);
+  };
 
-  const others = (self?: string) => graph.nodes.filter((n) => n.id !== self);
+  // ── Desenho do fluxo ──
+  const countInline = (id: string | null, seen = new Set<string>()): number => {
+    if (!id || layout.isJump(id) || seen.has(id)) return 0;
+    seen.add(id);
+    const n = byId.get(id);
+    if (!n) return 0;
+    return 1 + outputsOf(n).reduce((a, o) => a + countInline(linkOf(graph, id, o.handle).target, seen), 0);
+  };
+
+  /** Desenha a partir da saída `handle` de `from` (null = gatilho) até o fim, um atalho ou os desvios. */
+  const renderFrom = (from: string | null, handle: string, seen: Set<string>): JSX.Element => {
+    const target = from === null ? graph.start : linkOf(graph, from, handle).target;
+    const plus = <AddButton meeting={isMeetingBot} onPick={(t) => add(from, handle, t)} />;
+    if (!target) {
+      return <div className="flex flex-col items-center"><AddButton meeting={isMeetingBot} label="Adicionar passo" onPick={(t) => add(from, handle, t)} /><End /></div>;
+    }
+    const n = byId.get(target);
+    if (!n) return <End />;
+    if ((from !== null && layout.isJump(target)) || seen.has(target)) {
+      return <div className="flex flex-col items-center">{plus}<JumpChip label={jumpLabel(target)} onGo={() => goTo(target)} /></div>;
+    }
+    return <>{plus}{renderNode(n, new Set(seen).add(target))}</>;
+  };
+
+  const renderNode = (n: BotStep, seen: Set<string>): JSX.Element => {
+    const id = n.id!;
+    const card = (
+      <div className={`rounded-2xl ${flash === id ? "ring-4 ring-purple-200" : ""}`}>
+        <StepCard step={n} missing={missingOf(n, stages)} stat={nodeStats[id]} visited={stepStats.visited[id] ?? 0}
+          selected={selected === id} onClick={() => setSelected(id)} />
+      </div>
+    );
+    if (n.type === "end") return <>{card}<div className="flex flex-col items-center mt-2"><End /></div></>;
+    if (isLinear(n)) return <>{card}{renderFrom(id, "next", seen)}</>;
+
+    const outs = outputsOf(n);
+    const cur = tabs[id] && outs.some((o) => o.handle === tabs[id]) ? tabs[id] : outs[0]?.handle;
+    return (
+      <>
+        {card}
+        <div className="flex justify-center"><div className="w-px h-3 bg-gray-200" /></div>
+        <div className="bg-gray-50 border border-gray-100 rounded-2xl p-3">
+          <div className="flex flex-wrap justify-center gap-1 mb-1">
+            {outs.map((o) => {
+              const t = linkOf(graph, id, o.handle).target;
+              const k = countInline(t);
+              const suffix = !t ? "fim" : layout.isJump(t) && k === 0 ? "↪" : String(k);
+              return (
+                <button key={o.handle} onClick={() => setTabs((s) => ({ ...s, [id]: o.handle }))}
+                  className={`text-xs px-2.5 py-1 rounded-full border ${cur === o.handle ? "bg-white border-gray-300 shadow-sm font-semibold " + KIND_TONE[o.kind] : "border-transparent text-gray-500 hover:bg-white/70"}`}>
+                  {o.label} <span className="font-normal text-gray-400">· {suffix}</span>
+                </button>
+              );
+            })}
+          </div>
+          {cur && <div key={cur}>{renderFrom(id, cur, seen)}</div>}
+        </div>
+      </>
+    );
+  };
+
+  const sel = selected ? byId.get(selected) : undefined;
+  const triggerMissing = isStageBot && !stageId;
 
   return (
-    <div className="fixed inset-0 z-40 bg-gray-50 flex flex-col text-gray-900">
-      {/* Barra do topo */}
-      <div className="h-14 shrink-0 bg-white border-b border-gray-200 flex items-center gap-3 px-4">
-        <button onClick={back} className="p-2 rounded-xl hover:bg-gray-100" title="Voltar para os bots"><ArrowLeft className="w-4 h-4" /></button>
-        <input value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }}
-          className="text-sm font-semibold text-gray-900 bg-transparent border border-transparent hover:border-gray-200 focus:border-gray-300 rounded-lg px-2 py-1 min-w-0 w-80 focus:outline-none" />
-        <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${bot.active ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>
-          {bot.active ? "Ativo" : "Pausado"}
-        </span>
-        {bot.stats.active > 0 && <span className="text-[11px] text-blue-600">{bot.stats.active} em andamento</span>}
-        <div className="ml-auto flex items-center gap-2">
-          {error && <p className="text-xs text-red-600 max-w-md truncate" title={error}>{error}</p>}
-          {dirty && !error && <span className="text-xs text-amber-600 whitespace-nowrap">Mudanças não salvas</span>}
-          <div className="relative">
-            <button onClick={() => setAddOpen((v) => !v)} className="flex items-center gap-1.5 text-sm text-brand-600 font-medium px-3 py-2 rounded-xl hover:bg-brand-50">
-              <Plus className="w-4 h-4" /> Passo
-            </button>
-            {addOpen && (
-              <div className="absolute right-0 z-50 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg py-1 min-w-[230px]">
-                {(Object.keys(STEP_META) as StepType[]).filter((t) => t !== "goto" && (isMeetingBot || !MEETING_STEP_TYPES.includes(t))).map((t) => (
-                  <button key={t} onClick={() => addStep(t)} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">
-                    {STEP_META[t].icon()}{STEP_META[t].label}
-                  </button>
-                ))}
+    <div className="fixed inset-0 z-40 bg-gray-50 overflow-y-auto text-gray-900">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-28">
+        <button onClick={back} className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800"><ArrowLeft className="w-4 h-4" /> Bots</button>
+        <div className="flex items-center gap-3 mt-2 flex-wrap">
+          <h1 className="text-2xl font-bold text-gray-900">Editar bot</h1>
+          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${bot.active ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>{bot.active ? "Ativo" : "Desligado"}</span>
+          {bot.stats.active > 0 && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand-50 text-brand-700">{bot.stats.active} agora no fluxo</span>}
+        </div>
+        <p className="text-sm text-gray-500 mt-1">O gatilho e o que acontece depois, de cima para baixo.</p>
+
+        <div className="mt-5 grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-5 items-start">
+          {/* Coluna da esquerda */}
+          <div className="space-y-4 lg:sticky lg:top-5">
+            <div className="bg-white border border-gray-200 rounded-2xl p-4 space-y-3">
+              <label className="block text-sm font-semibold text-gray-800">Nome do bot</label>
+              <input value={name} onChange={(e) => { setName(e.target.value); touch(); }} className={inp} />
+              <div className="border border-gray-200 rounded-xl">
+                <button onClick={() => setDescOpen((v) => !v)} className="w-full flex items-center gap-2 px-3 py-2.5 text-left">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-gray-800">Descrição</span>
+                    <span className="block text-xs text-gray-500 truncate">{description || "Opcional: para que serve este bot"}</span>
+                  </span>
+                  <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${descOpen ? "rotate-180" : ""}`} />
+                </button>
+                {descOpen && <div className="px-3 pb-3"><textarea rows={3} value={description} onChange={(e) => { setDescription(e.target.value); touch(); }} className={inp} /></div>}
+              </div>
+            </div>
+
+            {bot.stats.active > 0 && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="text-xs text-amber-900 space-y-1">
+                  <p className="text-sm font-semibold">{bot.stats.active} pessoa(s) no meio deste fluxo agora</p>
+                  <p>Ao salvar, cada passo fica na mesma posição: quem está num passo excluído sai do fluxo e um passo novo só vale para quem ainda vai passar por aquele ponto.</p>
+                </div>
               </div>
             )}
+
+            {!complete && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                <p className="text-sm font-semibold text-gray-900">Antes de ligar, falta:</p>
+                <ul className="mt-2 space-y-1.5">
+                  {missing.map((m, k) => (
+                    <li key={k} className="flex gap-2 text-xs text-gray-800">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0 mt-1.5" />
+                      {m.id ? <button onClick={() => openStep(m.id!)} className="text-left hover:underline">{m.text}</button> : <span>{m.text}</span>}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-[11px] text-gray-500 mt-2">Dá para salvar assim: o bot fica desligado até ficar completo.</p>
+              </div>
+            )}
+
+            <div className="bg-white border border-gray-200 rounded-2xl">
+              <button onClick={() => setSettingsOpen((v) => !v)} className="w-full flex items-center gap-3 px-4 py-3 text-left">
+                <span className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center shrink-0"><Settings className="w-4 h-4 text-gray-500" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-gray-800">Configurações</span>
+                  <span className="block text-xs text-gray-500 truncate">
+                    {isMeetingBot ? "" : `${reminders.length ? `${reminders.length} lembrete(s) para quem não responde` : "Sem lembretes"} · `}
+                    {onlyPhones.trim() ? "só números de teste" : "todos os leads do gatilho"}
+                  </span>
+                </span>
+                <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${settingsOpen ? "rotate-180" : ""}`} />
+              </button>
+              {settingsOpen && (
+                <div className="px-4 pb-4 space-y-4">
+                  {!isMeetingBot && (
+                    <div className="space-y-2">
+                      <p className="flex items-center gap-1.5 text-xs font-semibold text-gray-700"><Repeat className="w-3.5 h-3.5" /> Lembretes para quem não respondeu</p>
+                      <p className="text-[11px] text-gray-500">
+                        Valem para toda pergunta do bot, contando a partir dela. Numa pergunta com botões, o texto vai com os mesmos botões.
+                        Lembrete não sai entre 21h e 9h (vai para as 9h). Se responder um template, o bot repete a pergunta.
+                      </p>
+                      <ReminderFields
+                        reminders={reminders}
+                        giveUpSeconds={giveUpSeconds}
+                        onChange={(patch) => {
+                          if (patch.reminders) setReminders(patch.reminders);
+                          if (patch.giveUpSeconds !== undefined) setGiveUpSeconds(patch.giveUpSeconds);
+                          touch();
+                        }}
+                        templates={templates}
+                        tplError={tplError}
+                      />
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-gray-700">Só disparar para estes números</p>
+                    <textarea rows={2} value={onlyPhones} onChange={(e) => { setOnlyPhones(e.target.value); touch(); }} placeholder="+55 85 99999-0000 (um por linha)" className={inp} />
+                    <p className="text-[11px] text-gray-500">Vazio = todos os leads do gatilho. Se alguém do time escrever na conversa, o bot para.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl p-4 flex gap-3">
+              <button role="switch" aria-checked={activeOnSave && complete} disabled={!complete}
+                onClick={() => { setActiveOnSave((v) => !v); touch(); }}
+                className={`relative w-10 h-6 rounded-full shrink-0 transition-colors disabled:opacity-40 ${activeOnSave && complete ? "bg-brand-600" : "bg-gray-200"}`}>
+                <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${activeOnSave && complete ? "left-[18px]" : "left-0.5"}`} />
+              </button>
+              <div>
+                <p className="text-sm font-semibold text-gray-800">Ligar ao salvar</p>
+                <p className="text-xs text-gray-500">
+                  {!complete ? "Complete o fluxo para poder ligar. Até lá o bot fica salvo desligado."
+                    : activeOnSave ? "Ligado: quem cair no gatilho depois de salvar entra no fluxo."
+                    : "Desligado: ninguém novo entra no fluxo."}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl p-4 space-y-2">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-800"><FlaskConical className="w-4 h-4 text-amber-600" /> Testar</p>
+              <div className="flex items-center gap-2">
+                <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="Rodar agora para o número…" className={inp} />
+                <button onClick={runTest} disabled={!testPhone.trim()} className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-amber-500 rounded-lg hover:bg-amber-600 disabled:opacity-40 shrink-0">
+                  <Send className="w-3.5 h-3.5" /> Testar
+                </button>
+              </div>
+              <p className="text-[11px] text-gray-500">O teste roda os passos salvos, mesmo com o bot desligado.{isMeetingBot && " Usa a próxima reunião marcada desse número (agende uma pelo link antes)."}</p>
+              {testMsg && <p className="text-xs text-gray-700">{testMsg}</p>}
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl p-4">
+              <p className="text-sm font-semibold text-gray-800 mb-2">Últimas sessões <span className="font-normal text-xs text-gray-400">· {total} no total, sem testes</span></p>
+              {runs.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Nenhuma ainda.</p>
+              ) : (
+                <ul className="divide-y divide-gray-50 text-xs max-h-72 overflow-y-auto">
+                  {runs.map((r) => {
+                    const st = RUN_STATUS[r.status] ?? { label: r.status, cls: "bg-gray-100 text-gray-600" };
+                    const atId = saved[r.stepIndex]?.type === "goto" ? landAt(saved, r.stepIndex) : saved[r.stepIndex]?.id;
+                    const at = atId ? byId.get(atId) : undefined;
+                    return (
+                      <li key={r.id} className="py-2 flex items-center gap-2 cursor-pointer hover:bg-gray-50" onClick={() => at && openStep(at.id!)}
+                        title={r.lastError ?? (at ? `Passo: ${stepTitle(at)}` : "")}>
+                        <span className="font-medium text-gray-800 truncate">{r.contact?.name ?? "Contato removido"}</span>
+                        {r.isTest && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">teste</span>}
+                        <span className="ml-auto text-muted-foreground shrink-0">{new Date(r.startedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
+                        <span className={`px-2 py-0.5 rounded-full shrink-0 ${st.cls}`}>{st.label}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           </div>
-          <button onClick={relayout} className="flex items-center gap-1.5 text-sm text-gray-600 px-3 py-2 rounded-xl hover:bg-gray-100" title="Reorganizar os cartões automaticamente">
-            <LayoutGrid className="w-4 h-4" /> Organizar
-          </button>
-          <button onClick={save} disabled={saving || !dirty} className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-brand-600 rounded-xl hover:bg-brand-700 disabled:opacity-50">
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Salvar
-          </button>
+
+          {/* Fluxo */}
+          <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 min-w-0">
+            <div className="flex items-start gap-2">
+              <div>
+                <p className="text-base font-semibold text-gray-900">Fluxo</p>
+                <p className="text-xs text-gray-500 mt-0.5">Clique num passo para mudar, ou no + para pôr outro ali. Nas perguntas, cada resposta abre um caminho nas abas.</p>
+              </div>
+              {complete && <span className="ml-auto shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full border border-green-200 text-green-700 bg-green-50">Fluxo completo</span>}
+            </div>
+
+            <div className="mt-4 max-w-xl mx-auto">
+              <div className={`rounded-2xl border px-4 py-3 flex gap-3 ${triggerMissing ? "border-amber-300 bg-amber-50/40" : "border-gray-200"}`}>
+                <span className="w-9 h-9 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center shrink-0"><Zap className="w-4 h-4" /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Quando</p>
+                  <p className="text-sm font-semibold text-gray-900">{bot.triggerLabel}</p>
+                  {isStageBot && (
+                    <>
+                      <select value={stageId} onChange={(e) => { setStageId(e.target.value); touch(); }} className={`${inp} mt-2`}>
+                        <option value="">Escolha a etapa…</option>
+                        {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                      <p className="text-[11px] text-gray-500 mt-1">Dispara quando alguém do time arrasta um card para esta etapa (uma vez a cada 24h por contato).</p>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {renderFrom(null, "start", new Set())}
+
+              {layout.blocks.length > 0 && (
+                <div className="mt-8 space-y-6">
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900">Caminhos compartilhados</p>
+                    <p className="text-xs text-gray-500">Passos em que chegam vários caminhos do fluxo (os atalhos «Segue para» levam até aqui).</p>
+                  </div>
+                  {layout.blocks.map((h) => {
+                    const n = byId.get(h);
+                    if (!n) return null;
+                    const inc = layout.inc[h] ?? 0;
+                    return (
+                      <div key={h} id={`bloco-${h}`} className={`bg-gray-50 border border-gray-100 rounded-2xl p-3 ${flash === h ? "ring-4 ring-purple-200" : ""}`}>
+                        <p className="text-xs font-semibold text-gray-700 px-1">{jumpLabel(h)}</p>
+                        <p className="text-[11px] text-gray-500 px-1 mb-2">
+                          {inc === 0 ? RULE_STEPS[h] ?? "Nenhum caminho do fluxo chega aqui" : `${inc} caminhos chegam aqui`}
+                        </p>
+                        {renderNode(n, new Set([h]))}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="flex-1 flex min-h-0">
-        <div className="flex-1 min-w-0">
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={connect}
-            onEdgeUpdate={onEdgeUpdate}
-            onPaneClick={() => setSelected(null)}
-            deleteKeyCode={["Backspace", "Delete"]}
-            minZoom={0.1}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background gap={20} color="#e5e7eb" />
-            <Controls showInteractive={false} />
-            <MiniMap pannable zoomable nodeColor={(n) => (n.type === "start" ? "#a855f7" : "#cbd5e1")} />
-          </ReactFlow>
-        </div>
+      {/* Salvar */}
+      <div className="fixed bottom-4 right-4 sm:right-6 z-40 flex items-center gap-2 bg-white border border-gray-200 rounded-2xl shadow-lg p-2">
+        {error && <p className="text-xs text-red-600 max-w-xs px-2" title={error}>{error}</p>}
+        {dirty && !error && <span className="text-xs text-amber-600 px-2 whitespace-nowrap">Mudanças não salvas</span>}
+        <button onClick={back} className="px-4 py-2 text-sm font-medium text-gray-700 rounded-xl hover:bg-gray-100">Cancelar</button>
+        <button onClick={save} disabled={saving || (!dirty && activeOnSave === bot.active)}
+          className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-brand-600 rounded-xl hover:bg-brand-700 disabled:opacity-50">
+          {saving && <Loader2 className="w-4 h-4 animate-spin" />} Salvar bot
+        </button>
+      </div>
 
-        {/* Painel lateral */}
-        <aside className="w-[400px] shrink-0 bg-white border-l border-gray-200 overflow-y-auto">
-          {sel ? (
-            <div className="p-4 space-y-4">
-              <div className="flex items-center gap-2">
-                <span className={`flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-lg ${STEP_META[sel.type].color}`}>{STEP_META[sel.type].icon()}{STEP_META[sel.type].label}</span>
-                <button onClick={() => setSelected(null)} className="ml-auto p-1.5 rounded-lg hover:bg-gray-100" title="Fechar"><X className="w-4 h-4 text-muted-foreground" /></button>
+      {/* Painel do passo */}
+      {sel && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/20" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}>
+          <aside className="w-full max-w-[440px] h-full bg-white shadow-xl flex flex-col">
+            <div className="flex items-start gap-3 px-5 pt-5 pb-3 border-b border-gray-100">
+              <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${STEP_META[sel.type].color}`}>{STEP_META[sel.type].icon("w-4 h-4")}</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-base font-semibold text-gray-900">{STEP_META[sel.type].label}</p>
+                <p className="text-xs text-gray-500">{stepStats.visited[sel.id!] ?? 0} sessões passaram por aqui{nodeStats[sel.id!]?.now ? ` · ${nodeStats[sel.id!].now} aqui agora` : ""}</p>
               </div>
-              <input value={sel.name ?? ""} onChange={(e) => setStep(sel.id!, { name: e.target.value })} placeholder="Nome do passo (opcional)" className={inp} />
+              <button onClick={() => setSelected(null)} className="p-1.5 rounded-lg hover:bg-gray-100" title="Fechar"><X className="w-4 h-4 text-gray-500" /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-gray-600">Nome do passo (opcional)</label>
+                <input value={sel.name ?? ""} onChange={(e) => setStep(sel.id!, { name: e.target.value })} placeholder="Ex.: Pergunta do momento da marca" className={inp} />
+              </div>
               <StepFields
                 step={sel}
                 set={(patch) => setStep(sel.id!, patch)}
@@ -487,128 +662,38 @@ export function BotEditor({ bot, onSaved }: { bot: Bot; onSaved: () => Promise<B
               />
 
               {outputsOf(sel).length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Saídas</p>
-                  <p className="text-[11px] text-muted-foreground">Também dá para arrastar as setas no canvas. Sem seta, o bot encerra.</p>
+                <div className="space-y-2 pt-1">
+                  <p className="text-xs font-semibold text-gray-600">{isLinear(sel) ? "Depois deste passo" : "Para onde vai cada resposta"}</p>
                   {outputsOf(sel).map((o) => (
                     <label key={o.handle} className="flex items-center gap-2 text-xs text-gray-600">
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: KIND_COLOR[o.kind] }} />
-                      <span className="w-32 shrink-0 truncate" title={o.label}>{o.label}</span>
+                      <span className={`w-32 shrink-0 truncate font-medium ${KIND_TONE[o.kind]}`} title={o.label}>{o.label}</span>
                       <select value={linkOf(graph, sel.id!, o.handle).target ?? ""} onChange={(e) => setLink(sel.id!, o.handle, e.target.value || null)}
                         className="flex-1 min-w-0 px-2 py-1.5 text-sm text-gray-900 border border-gray-200 rounded-lg bg-white">
                         <option value="">Encerrar o bot</option>
-                        {others(sel.id).map((n) => <option key={n.id} value={n.id}>{listLabel(n)}</option>)}
+                        {graph.nodes.filter((n) => n.id !== sel.id).map((n) => <option key={n.id} value={n.id}>{listLabel(n)}</option>)}
                       </select>
                     </label>
                   ))}
+                  <p className="text-[11px] text-gray-500">Para pôr um passo novo num caminho, use o + no fluxo.</p>
                 </div>
               )}
 
-              <div className="text-xs text-gray-500 space-y-0.5">
-                <p className="font-semibold text-gray-500 uppercase tracking-wide">Sessões neste passo</p>
-                <p>Passaram por aqui: {stepStats.visited[sel.id!] ?? 0} de {stepStats.tracked} (contagem desde 24/10/2026)</p>
-                {Object.entries(nodeStats[sel.id!]?.by ?? {}).map(([s, n]) => <p key={s}>Estão ou pararam aqui, {(RUN_STATUS[s]?.label ?? s).toLowerCase()}: {n}</p>)}
-              </div>
-
-              <button onClick={() => deleteStep(sel.id!)} className="flex items-center gap-1.5 text-sm text-red-600 px-2 py-1 rounded-lg hover:bg-red-50">
+              {Object.keys(nodeStats[sel.id!]?.by ?? {}).length > 0 && (
+                <div className="text-xs text-gray-500 space-y-0.5">
+                  <p className="font-semibold text-gray-600">Sessões neste passo</p>
+                  {Object.entries(nodeStats[sel.id!]!.by).map(([s, k]) => <p key={s}>{RUN_STATUS[s]?.label ?? s}: {k}</p>)}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2 px-5 py-3 border-t border-gray-100">
+              <button onClick={() => remove(sel.id!)} className="flex items-center gap-1.5 text-sm text-red-600 px-2 py-1.5 rounded-lg hover:bg-red-50">
                 <Trash2 className="w-4 h-4" /> Excluir passo
               </button>
+              <button onClick={() => setSelected(null)} className="ml-auto px-4 py-2 text-sm font-semibold text-white bg-brand-600 rounded-xl hover:bg-brand-700">Pronto</button>
             </div>
-          ) : (
-            <div className="p-4 space-y-5">
-              <div>
-                <p className="text-xs text-muted-foreground">Gatilho: {bot.triggerLabel}</p>
-                {isStageBot && (
-                  <>
-                    <select value={stageId} onChange={(e) => { setStageId(e.target.value); setDirty(true); }} className={`${inp} mt-2`}>
-                      <option value="">Escolha a etapa…</option>
-                      {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
-                    <p className="text-[11px] text-muted-foreground mt-1">Dispara quando alguém do time arrasta um card para esta etapa (uma vez a cada 24h por contato).</p>
-                  </>
-                )}
-                <input value={description} onChange={(e) => { setDescription(e.target.value); setDirty(true); }} placeholder="Descrição (opcional)" className={`${inp} mt-2`} />
-              </div>
-
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Começa em</p>
-                <select value={graph.start ?? ""} onChange={(e) => setLink(START, "start", e.target.value || null)} className={inp}>
-                  <option value="">Escolha o primeiro passo…</option>
-                  {graph.nodes.map((n) => <option key={n.id} value={n.id}>{listLabel(n)}</option>)}
-                </select>
-                <p className="text-[11px] text-muted-foreground">
-                  Clique num cartão para editar. Arraste de uma bolinha à direita até outro cartão para ligar; selecione uma seta e aperte Delete para tirar.
-                  Se alguém do time escrever na conversa, o bot para.
-                </p>
-              </div>
-
-              {/* Lembretes para quem não respondeu */}
-              {!isMeetingBot && (
-                <div className="border border-gray-100 rounded-xl p-3 space-y-2">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-gray-700"><Repeat className="w-3.5 h-3.5" /> Lembretes para quem não respondeu</p>
-                  <p className="text-[11px] text-gray-500">
-                    Valem para toda pergunta do bot, contando a partir dela. Numa pergunta com botões, o texto vai com os mesmos botões.
-                    Lembrete não sai entre 21h e 9h (vai para as 9h). Se responder um template, o bot repete a pergunta.
-                  </p>
-                  <ReminderFields
-                    reminders={reminders}
-                    giveUpSeconds={giveUpSeconds}
-                    onChange={(patch) => {
-                      if (patch.reminders) setReminders(patch.reminders);
-                      if (patch.giveUpSeconds !== undefined) setGiveUpSeconds(patch.giveUpSeconds);
-                      setDirty(true);
-                    }}
-                    templates={templates}
-                    tplError={tplError}
-                  />
-                </div>
-              )}
-
-              {/* Modo teste */}
-              <div className="border border-amber-100 bg-amber-50/50 rounded-xl p-3 space-y-2">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-700"><FlaskConical className="w-3.5 h-3.5" /> Teste</p>
-                <p className="text-[11px] text-gray-500">Só disparar para estes números (um por linha). Vazio = todos os leads do gatilho.</p>
-                <textarea rows={2} value={onlyPhones} onChange={(e) => { setOnlyPhones(e.target.value); setDirty(true); }} placeholder="+55 85 99999-0000" className={inp} />
-                <div className="flex items-center gap-2">
-                  <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="Rodar agora para o número…" className={inp} />
-                  <button onClick={runTest} disabled={!testPhone.trim()} className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-amber-500 rounded-lg hover:bg-amber-600 disabled:opacity-40 shrink-0">
-                    <Send className="w-3.5 h-3.5" /> Testar
-                  </button>
-                </div>
-                <p className="text-[11px] text-gray-500">
-                  O teste roda os passos salvos, mesmo com o bot pausado.{isMeetingBot && " Usa a próxima reunião marcada desse número (agende uma pelo link antes)."}
-                </p>
-                {testMsg && <p className="text-xs text-gray-700">{testMsg}</p>}
-              </div>
-
-              {/* Últimas sessões */}
-              <div>
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Últimas sessões</p>
-                {runs.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">Nenhuma ainda.</p>
-                ) : (
-                  <ul className="divide-y divide-gray-50 text-xs">
-                    {runs.map((r) => {
-                      const st = RUN_STATUS[r.status] ?? { label: r.status, cls: "bg-gray-100 text-gray-600" };
-                      const atId = saved[r.stepIndex]?.type === "goto" ? landAt(saved, r.stepIndex) : saved[r.stepIndex]?.id;
-                      const at = graph.nodes.find((n) => n.id === atId);
-                      return (
-                        <li key={r.id} className="py-2 flex items-center gap-2 cursor-pointer hover:bg-gray-50" onClick={() => at && setSelected(at.id!)}
-                          title={r.lastError ?? (at ? `Passo: ${stepTitle(at)}` : "")}>
-                          <span className="font-medium text-gray-800 truncate">{r.contact?.name ?? "Contato removido"}</span>
-                          {r.isTest && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">teste</span>}
-                          <span className="ml-auto text-muted-foreground shrink-0">{new Date(r.startedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
-                          <span className={`px-2 py-0.5 rounded-full shrink-0 ${st.cls}`}>{st.label}</span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            </div>
-          )}
-        </aside>
-      </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

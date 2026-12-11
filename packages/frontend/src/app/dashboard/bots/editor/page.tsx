@@ -2,7 +2,6 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ReactFlowProvider } from "reactflow";
 import { Loader2 } from "lucide-react";
 import { Bot, botsApi } from "@/components/bots/bot-api";
 import { BotEditor } from "@/components/bots/bot-editor";
@@ -35,9 +34,7 @@ function EditorPage() {
     );
   }
   return (
-    <ReactFlowProvider>
-      <BotEditor bot={bot} onSaved={load} />
-    </ReactFlowProvider>
+    <BotEditor bot={bot} onSaved={load} />
   );
 }
 
