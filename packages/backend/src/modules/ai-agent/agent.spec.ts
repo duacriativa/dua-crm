@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { htmlToText, assertPublicUrl } from './page-text';
-import { buildAgentSystem, canAutoStart, DEFAULT_CONFIG, HANDOFF_TAG } from './agent-context';
+import { buildAgentSystem, canAutoStart, contactFacts, DEFAULT_CONFIG, HANDOFF_TAG } from './agent-context';
 
 describe('htmlToText', () => {
   it('tira scripts e tags e mantém as linhas', () => {
@@ -241,5 +241,15 @@ describe('canAutoStart', () => {
     assert.equal(canAutoStart({ ...base, hasOutbound: true }), false);
     assert.equal(canAutoStart({ ...base, hadAi: true }), false);
     assert.equal(canAutoStart({ ...base, isGroup: true }), false);
+  });
+});
+
+describe('contactFacts', () => {
+  it('mostra o que veio do formulário e some quando não tem nada', () => {
+    const t = contactFacts({ monthlyRevenue: 'R$ 10 a 50 mil', saleModel: 'loja online', instagramHandle: '@marca' });
+    assert.match(t, /faturamento por mês: R\$ 10 a 50 mil/);
+    assert.match(t, /onde vende: loja online/);
+    assert.match(t, /Instagram da marca: @marca\n?$/);
+    assert.equal(contactFacts({}), '');
   });
 });

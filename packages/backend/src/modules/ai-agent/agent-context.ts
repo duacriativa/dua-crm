@@ -46,6 +46,17 @@ export function canAutoStart(p: {
   return true;
 }
 
+/** O que o cliente já contou no formulário: a IA não pergunta de novo. */
+export function contactFacts(c: { monthlyRevenue?: string | null; saleModel?: string | null; instagramHandle?: string | null }): string {
+  const lines = [
+    c.monthlyRevenue ? `faturamento por mês: ${c.monthlyRevenue}` : '',
+    c.saleModel ? `onde vende: ${c.saleModel}` : '',
+    c.instagramHandle ? `Instagram da marca: @${c.instagramHandle.replace(/^@/, '')}` : '',
+  ].filter(Boolean);
+  if (!lines.length) return '';
+  return `\nO cliente já respondeu no formulário do site (não pergunte isso de novo; use para seguir o roteiro):\n- ${lines.join('\n- ')}`;
+}
+
 export const DEFAULT_FOLLOW_UP: FollowUpConfig = { enabled: true, firstMinutes: 30, secondHours: 20 };
 /** Janela do WhatsApp/Instagram: depois de 24h sem mensagem do cliente só vai template. Margem de 30 min. */
 const WINDOW_MS = 23.5 * 3600_000;

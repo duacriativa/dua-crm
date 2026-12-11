@@ -211,8 +211,11 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
       // Quem estava esperando resposta segue o fluxo (o botão escolhido decide o caminho)
       const waiting = await this.prisma.automationRun.findMany({
         where: { tenantId: e.tenantId, contactId: e.contactId, status: 'WAITING_REPLY' },
-        include: { automation: { select: { actions: true } } },
+        include: { automation: { select: { actions: true, trigger: true } } },
       });
+      // IA respondendo sozinha no WhatsApp: quem veio do formulário e respondeu o template passa para ela
+      const aiTakesForm = waiting.some((r) => r.automation.trigger === 'LEAD_FORM_SUBMITTED')
+        && (await loadAgentConfig(this.prisma, e.tenantId)).channels.whatsapp === 'auto';
       if (waiting.length) {
         const reply = await this.prisma.message.findFirst({
           where: { conversationId: e.conversationId, direction: 'INBOUND' },
@@ -226,6 +229,10 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
         let resumed = 0;
         for (const r of waiting) {
           if (!isAnswer(r)) { this.logger.log(`[Bots] Sessão ${r.id}: mensagem não é resposta à pergunta, segue esperando`); continue; }
+          if (aiTakesForm && r.automation.trigger === 'LEAD_FORM_SUBMITTED') {
+            await this.handToAi(r, e.conversationId);
+            continue;
+          }
           await this.resume(r, reply?.content ?? '', e.conversationId);
           resumed++;
         }
@@ -268,6 +275,20 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
     } catch (err: any) {
       this.logger.error(`[Bots] Falha no gatilho de 1ª mensagem (${e.contactId}): ${err.message}`);
     }
+  }
+
+  /** Lead do formulário respondeu: o bot sai, o card vai para Qualificação e a IA segue a conversa. */
+  private async handToAi(r: { id: string; tenantId: string; contactId: string; startedAt: Date }, conversationId: string) {
+    const { count } = await this.prisma.automationRun.updateMany({
+      where: { id: r.id, status: 'WAITING_REPLY' },
+      data: { status: 'HANDED_OFF', finishedAt: new Date(), nextRunAt: null },
+    });
+    if (!count) return;
+    const ref: RunRef = { id: r.id, tenantId: r.tenantId, contactId: r.contactId, conversationId, startedAt: r.startedAt, meetingId: null };
+    await this.execute(ref, { type: 'move_stage', stageName: 'Qualificação' } as AutomationStep).catch((err) =>
+      this.logger.warn(`[Bots] Sessão ${r.id}: não moveu o card para Qualificação (${err.message})`));
+    this.logger.log(`[Bots] Sessão ${r.id}: lead do formulário respondeu, IA assume a conversa`);
+    this.events.emit('ai.takeover', { tenantId: r.tenantId, conversationId });
   }
 
   /** Procurou a Dua para trabalhar aqui: uma resposta só, e o time fica sabendo o que a pessoa escreveu. */
