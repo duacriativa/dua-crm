@@ -130,10 +130,17 @@ export function templateStep(t: WaTemplate): BotStep {
   };
 }
 
+/** Versão aprovada mais nova de um template ("nome", "nome_v2", "nome_v3"…): as versões novas mantêm as variáveis. */
+export function newestApproved(templates: WaTemplate[], base: string): WaTemplate | undefined {
+  const re = new RegExp(`^${base}(?:_v(\\d+))?$`);
+  const ver = (t: WaTemplate) => Number(t.name.match(re)?.[1] ?? 1);
+  return templates.filter((t) => t.status === "APPROVED" && re.test(t.name)).sort((a, b) => ver(b) - ver(a))[0];
+}
+
 /** Template usado no Kommo para o formulário ("Aqui é *Duda da Dua*"), se estiver aprovado na WABA. */
 export function findFormTemplate(templates: WaTemplate[]) {
   const ok = templates.filter((t) => t.status === "APPROVED");
-  return ok.find((t) => /duda da dua/i.test(bodyOf(t)) && /formul[aá]rio/i.test(bodyOf(t))) ?? ok.find((t) => /duda da dua/i.test(bodyOf(t)));
+  return newestApproved(templates, "cadastro_site_primeira") ?? ok.find((t) => /duda da dua/i.test(bodyOf(t)) && /formul[aá]rio/i.test(bodyOf(t))) ?? ok.find((t) => /duda da dua/i.test(bodyOf(t)));
 }
 
 export const FORM_BOT_TEXT =
@@ -160,7 +167,7 @@ export function formBotPreset(template: WaTemplate | undefined): Partial<Bot> {
 /** Template de follow-up para quem não respondeu a 1ª mensagem do formulário. */
 export function findFollowupTemplate(templates: WaTemplate[]) {
   const ok = templates.filter((t) => t.status === "APPROVED");
-  return ok.find((t) => /followup_cadastro_site/i.test(t.name)) ?? ok.find((t) => /conseguiu ver minha mensagem/i.test(bodyOf(t)));
+  return newestApproved(templates, "cadastro_site_followup") ?? ok.find((t) => /followup_cadastro_site/i.test(t.name)) ?? ok.find((t) => /conseguiu ver minha mensagem/i.test(bodyOf(t)));
 }
 
 const H = 3600;
@@ -400,7 +407,7 @@ export const PLANO_TEMPLATES = {
 
 /** Template aprovado com esse nome, ou passo vazio para escolher depois. */
 const namedTemplate = (templates: WaTemplate[], name: string): BotStep => {
-  const t = templates.find((x) => x.status === "APPROVED" && x.name === name);
+  const t = newestApproved(templates, name);
   return t ? templateStep(t) : { type: "send_template", templateName: "", language: "pt_BR", params: [] };
 };
 
@@ -499,12 +506,12 @@ type MeetingTpl = (typeof MEETING_TEMPLATES)[keyof typeof MEETING_TEMPLATES];
 
 /** Passo do template: o aprovado na WABA, se já existir; senão já preenchido com o texto proposto (falha até ser aprovado). */
 function meetingTemplateStep(templates: WaTemplate[], t: MeetingTpl): BotStep {
-  const approved = templates.find((x) => x.name === t.name && x.status === "APPROVED");
+  const approved = newestApproved(templates, t.name);
   const base = approved ? templateStep(approved) : null;
   const keys = base?.type === "send_template" && base.params?.length ? base.params.map((p) => p.key) : t.vars.map((_, i) => String(i + 1));
   return {
     type: "send_template",
-    templateName: t.name,
+    templateName: approved?.name ?? t.name,
     language: base?.type === "send_template" ? base.language : "pt_BR",
     parameterFormat: base?.type === "send_template" ? base.parameterFormat : "POSITIONAL",
     bodyText: base?.type === "send_template" ? base.bodyText : t.body,
