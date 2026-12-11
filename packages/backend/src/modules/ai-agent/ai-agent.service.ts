@@ -9,7 +9,7 @@ import { readPage, readSite } from './page-text';
 import { GAP_DAYS, recordGap } from './gaps';
 
 const KINDS = ['TEXT', 'QA', 'PAGE', 'SITE'] as const;
-const MODES: ChannelMode[] = ['off', 'suggest'];
+const MODES: ChannelMode[] = ['off', 'suggest', 'auto'];
 const TONES = ['proximo', 'profissional', 'descontraido'];
 
 @Injectable()
@@ -55,7 +55,7 @@ export class AiAgentService {
       for (const k of ['whatsapp', 'instagram'] as const) {
         const m = body.channels[k];
         if (m !== undefined) {
-          if (!MODES.includes(m)) throw new BadRequestException('Responder sozinha ainda não está disponível.');
+          if (!MODES.includes(m)) throw new BadRequestException('Modo inválido.');
           next.channels[k] = m;
         }
       }

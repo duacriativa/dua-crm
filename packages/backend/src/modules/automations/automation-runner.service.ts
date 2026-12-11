@@ -6,6 +6,7 @@ import { NotifyService } from '../notifications/notify.service';
 import { phoneVariants, toBrDigits } from '../../common/phone.util';
 import { MEETING_EVENTS, appUrl } from '../scheduling/scheduling.service';
 import { askClaude } from '../contacts/claude';
+import { loadAgentConfig } from '../ai-agent/agent-context';
 import {
   AutomationConditions, AutomationStep, DEFAULT_BOOKING_TIMEOUT_S, DEFAULT_MEETING_STATUS_TIMEOUT_S, MEETING_LATE_GRACE_MS, Reminder, StepTarget, WINDOW_MS,
   CANDIDATE_REPLY, DECLINED_STEP, NEW_CONTACT_MS, bookingLinkStep, businessHours, isFormPrefill, declinedReply, dueReminder, giveUpAfter, meetingWaitAt, originFromAnswer, AI_ORIGINS, originFromText, originLabel, salesChannelPhrase, sameAnswer, waitPlan, waitReplyTarget, waitUntil, wantsBookingLink, extractInstagramHandle,
@@ -258,6 +259,11 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
         select: { id: true },
       });
       if (busy) return;
+      // IA respondendo sozinha no WhatsApp: ela faz a pré-qualificação no lugar do bot
+      if ((await loadAgentConfig(this.prisma, e.tenantId)).channels.whatsapp === 'auto') {
+        this.logger.log(`[Bots] 1ª mensagem de ${e.contactId}: IA responde sozinha, bot de pré-qualificação não começa`);
+        return;
+      }
       await this.trigger(e.tenantId, 'WHATSAPP_FIRST_MESSAGE', e.contactId);
     } catch (err: any) {
       this.logger.error(`[Bots] Falha no gatilho de 1ª mensagem (${e.contactId}): ${err.message}`);

@@ -19,6 +19,33 @@ export interface FollowUpConfig {
   secondHours: number;  // 2º lembrete: horas depois do 1º (sempre dentro das 24h do WhatsApp)
 }
 
+/** Contato novo: até 24h desde que apareceu (mesma regra do bot de pré-qualificação). */
+export const AUTO_NEW_CONTACT_MS = 24 * 3600_000;
+export const AUTO_SKIP_TAG = 'candidato';
+
+/**
+ * "Responde sozinha" do canal: a IA entra sozinha só em lead novo que chamou direto.
+ * Fica de fora: grupo, cliente, contato antigo, quem veio do formulário (tem faturamento/modelo de venda),
+ * candidatura, quem está num bot, conversa em que alguém (equipe, bot ou regra) já respondeu,
+ * e conversa em que a IA já esteve (se saiu, foi por um motivo).
+ */
+export function canAutoStart(p: {
+  now: number;
+  isGroup: boolean;
+  contact: { type: string; createdAt: Date; monthlyRevenue: string | null; saleModel: string | null; tags: string[] | null };
+  hasOutbound: boolean;
+  hadAi: boolean;
+  botRunning: boolean;
+}): boolean {
+  if (p.isGroup || p.hasOutbound || p.hadAi || p.botRunning) return false;
+  const c = p.contact;
+  if (c.type !== 'LEAD') return false;
+  if (p.now - c.createdAt.getTime() > AUTO_NEW_CONTACT_MS) return false;
+  if (c.monthlyRevenue || c.saleModel) return false;
+  if ((c.tags ?? []).includes(AUTO_SKIP_TAG)) return false;
+  return true;
+}
+
 export const DEFAULT_FOLLOW_UP: FollowUpConfig = { enabled: true, firstMinutes: 30, secondHours: 20 };
 /** Janela do WhatsApp/Instagram: depois de 24h sem mensagem do cliente só vai template. Margem de 30 min. */
 const WINDOW_MS = 23.5 * 3600_000;
