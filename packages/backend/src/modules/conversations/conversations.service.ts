@@ -538,7 +538,9 @@ export class ConversationsService {
 
     return this.prisma.conversation.update({
       where: { id: conversationId },
-      data: { status: next },
+      // A lista ordena por updatedAt, que o Prisma renova em todo update: mantém o valor para a
+      // conversa não pular para o topo. Só mensagem nova muda a posição.
+      data: { status: next, updatedAt: conv.updatedAt },
     });
   }
 
