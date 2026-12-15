@@ -31,7 +31,7 @@ export interface CalendarEventInput {
   start: Date;
   end: Date;
   timeZone: string;
-  attendee: { email: string; name: string };
+  attendee: { email: string; name: string } | null;
 }
 
 /**
@@ -185,7 +185,7 @@ export class GoogleCalendarService {
         description: e.description,
         start: { dateTime: e.start.toISOString(), timeZone: e.timeZone },
         end: { dateTime: e.end.toISOString(), timeZone: e.timeZone },
-        attendees: [{ email: e.attendee.email, displayName: e.attendee.name }],
+        attendees: e.attendee ? [{ email: e.attendee.email, displayName: e.attendee.name }] : [],
         conferenceData: { createRequest: { requestId, conferenceSolutionKey: { type: 'hangoutsMeet' } } },
         guestsCanModify: false,
       },

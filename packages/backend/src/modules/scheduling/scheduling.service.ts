@@ -248,8 +248,8 @@ export class SchedulingService {
 
   /** Acha o contato pelo telefone (com/sem nono dígito) ou e-mail; senão cria como lead. */
   private async upsertContact(tenantId: string, name: string, phone: string, email: string, instagramHandle: string | null) {
-    const existing = await this.prisma.contact.findFirst({ where: { tenantId, phone: { in: phoneVariants(phone) } } })
-      ?? await this.prisma.contact.findFirst({ where: { tenantId, email: { equals: email, mode: 'insensitive' } } });
+    const existing = (phone ? await this.prisma.contact.findFirst({ where: { tenantId, phone: { in: phoneVariants(phone) } } }) : null)
+      ?? (email ? await this.prisma.contact.findFirst({ where: { tenantId, email: { equals: email, mode: 'insensitive' } } }) : null);
     if (existing) {
       return this.prisma.contact.update({
         where: { id: existing.id },
@@ -263,7 +263,7 @@ export class SchedulingService {
       });
     }
     return this.prisma.contact.create({
-      data: { tenantId, type: 'LEAD', name, phone, email, instagramHandle, tags: ['agendou-reuniao'] },
+      data: { tenantId, type: 'LEAD', name, phone: phone || null, email: email || null, instagramHandle, tags: ['agendou-reuniao'] },
     });
   }
 
@@ -336,7 +336,7 @@ export class SchedulingService {
         summary: `${page.title} — ${m.name}`,
         description: this.description(m),
         start: m.startAt, end: m.endAt, timeZone: page.timezone,
-        attendee: { email: m.email, name: m.name },
+        attendee: m.email ? { email: m.email, name: m.name } : null,
       }, m.id);
       if (!ev) return m;
       return this.prisma.meeting.update({ where: { id: m.id }, data: { googleEventId: ev.eventId, meetLink: ev.meetLink } });
@@ -403,11 +403,34 @@ export class SchedulingService {
     return updated;
   }
 
-  private async reschedule(m: Meeting & { bookingPage: BookingPage | null }, startAt: string, by: 'CLIENT' | 'TEAM') {
+  /** date YYYY-MM-DD + HH:MM no fuso dado → Date (UTC). */
+  private localToUtc(date: unknown, time: unknown, tz: string) {
+    const d = String(date ?? '');
+    const t = String(time ?? '');
+    if (!DATE_RE.test(d)) throw new BadRequestException('Escolha a data.');
+    if (!TIME_RE.test(t)) throw new BadRequestException('Use HH:MM no horário.');
+    return zonedToUtc(d, Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)), tz);
+  }
+
+  /**
+   * free = horário escolhido à mão pela equipe (data + hora), sem passar pela disponibilidade
+   * da página: mantém a duração atual da reunião.
+   */
+  private async reschedule(
+    m: Meeting & { bookingPage: BookingPage | null }, startAt: string, by: 'CLIENT' | 'TEAM', free?: { date: string; start: string },
+  ) {
     if (!m.bookingPage) throw new BadRequestException('Página de agendamento removida.');
     const page = m.bookingPage;
-    const start = await this.checkFree(page, startAt, m);
-    const end = new Date(start.getTime() + page.durationMin * 60_000);
+    let start: Date;
+    let end: Date;
+    if (free && by === 'TEAM') {
+      start = this.localToUtc(free.date, free.start, page.timezone);
+      if (start.getTime() < Date.now() - 60 * 60_000) throw new BadRequestException('Esse horário já passou.');
+      end = new Date(start.getTime() + (m.endAt.getTime() - m.startAt.getTime()));
+    } else {
+      start = await this.checkFree(page, startAt, m);
+      end = new Date(start.getTime() + page.durationMin * 60_000);
+    }
     const updated = await this.prisma.meeting.update({
       where: { id: m.id },
       data: { startAt: start, endAt: end, rescheduleCount: { increment: 1 } },
@@ -490,10 +513,59 @@ export class SchedulingService {
     return this.cancel(m, 'TEAM', reason);
   }
 
-  async rescheduleByTeam(tenantId: string, id: string, startAt: string) {
+  async rescheduleByTeam(tenantId: string, id: string, body: { startAt?: string; date?: string; start?: string }) {
     const m = await this.own(tenantId, id);
     if (m.status !== 'SCHEDULED') throw new BadRequestException('Só dá para remarcar reunião marcada.');
-    return this.reschedule(m, startAt, 'TEAM');
+    const free = body.date ? { date: String(body.date), start: String(body.start ?? '') } : undefined;
+    return this.reschedule(m, String(body.startAt ?? ''), 'TEAM', free);
+  }
+
+  /**
+   * Reunião marcada pela equipe fora do link (ex.: cliente pediu por WhatsApp).
+   * Não passa pela disponibilidade da página: a equipe escolhe qualquer data e hora.
+   * Cria o evento com Meet no Google e convida o cliente se tiver e-mail.
+   */
+  async createByTeam(tenantId: string, body: {
+    date?: string; start?: string; durationMin?: number | string; name?: string; phone?: string; email?: string; notes?: string; contactId?: string;
+  }) {
+    const [page] = await this.listPages(tenantId);
+    const name = String(body.name ?? '').trim().slice(0, 120);
+    const email = String(body.email ?? '').trim().toLowerCase().slice(0, 200);
+    const phone = body.phone ? normalizePhone(String(body.phone)) : '';
+    const notes = String(body.notes ?? '').trim().slice(0, 1000) || null;
+    const durationMin = body.durationMin === undefined || body.durationMin === '' ? page.durationMin : Number(body.durationMin);
+    if (name.length < 2) throw new BadRequestException('Informe o nome do cliente.');
+    if (email && !EMAIL_RE.test(email)) throw new BadRequestException('Confira o e-mail.');
+    if (phone && (phone.length < 12 || phone.length > 16)) throw new BadRequestException('Confira o WhatsApp (com DDD).');
+    if (!phone && !email) throw new BadRequestException('Informe o WhatsApp ou o e-mail do cliente.');
+    if (!Number.isInteger(durationMin) || durationMin < 5 || durationMin > 480) throw new BadRequestException('Duração entre 5 e 480 minutos.');
+    const start = this.localToUtc(body.date, body.start, page.timezone);
+    if (start.getTime() < Date.now() - 60 * 60_000) throw new BadRequestException('Esse horário já passou.');
+    const end = new Date(start.getTime() + durationMin * 60_000);
+
+    const contact = body.contactId
+      ? await this.prisma.contact.findFirst({ where: { id: String(body.contactId), tenantId } })
+      : await this.upsertContact(tenantId, name, phone, email, null);
+    if (!contact) throw new NotFoundException('Contato não encontrado.');
+
+    const meeting = await this.prisma.meeting.create({
+      data: {
+        tenantId, bookingPageId: page.id, contactId: contact.id, title: page.title,
+        startAt: start, endAt: end, name, email, phone: phone || null, notes,
+        manageToken: crypto.randomBytes(24).toString('base64url'),
+      },
+    });
+    const withGoogle = await this.syncCreate(page, meeting);
+    const when = formatWhen(start, page.timezone);
+    await this.prisma.activity.create({
+      data: {
+        tenantId, contactId: contact.id, type: 'NOTE', authorName: 'Agendamento',
+        content: `📅 Reunião marcada pela equipe: ${when} (${page.title})${withGoogle.meetLink ? `\nMeet: ${withGoogle.meetLink}` : ''}${notes ? `\nObservações: ${notes}` : ''}`,
+      },
+    }).catch(() => {});
+    await this.funnel.advanceTo(tenantId, contact.id, 'Reunião agendada', 'Origem: Reunião marcada pela equipe');
+    this.events.emit(MEETING_EVENTS.scheduled, { tenantId, meetingId: meeting.id, contactId: contact.id, startAt: start });
+    return { ...withGoogle, bookingPage: { slug: page.slug, timezone: page.timezone } };
   }
 
   async slotsForMeeting(tenantId: string, id: string, from?: string, to?: string) {

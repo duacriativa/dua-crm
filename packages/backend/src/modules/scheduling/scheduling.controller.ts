@@ -86,6 +86,11 @@ export class SchedulingController {
     return this.scheduling.list(req.user.tenantId, q ?? {});
   }
 
+  @Post('meetings')
+  createMeeting(@Request() req: any, @Body() body: any) {
+    return this.scheduling.createByTeam(req.user.tenantId, body ?? {});
+  }
+
   @Patch('meetings/:id/status')
   status(@Request() req: any, @Param('id') id: string, @Body() body: any) {
     return this.scheduling.setStatus(req.user.tenantId, id, String(body?.status ?? ''));
@@ -103,7 +108,7 @@ export class SchedulingController {
 
   @Post('meetings/:id/reschedule')
   reschedule(@Request() req: any, @Param('id') id: string, @Body() body: any) {
-    return this.scheduling.rescheduleByTeam(req.user.tenantId, id, String(body?.startAt ?? ''));
+    return this.scheduling.rescheduleByTeam(req.user.tenantId, id, body ?? {});
   }
 }
 
