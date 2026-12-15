@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Ban, CalendarClock, CalendarX, Check, Copy, Loader2, RotateCcw, Settings2, Trash2, UserX, Video, X } from "lucide-react";
+import { Ban, CalendarClock, CalendarX, Check, Copy, Loader2, Plus, RotateCcw, Settings2, Trash2, UserX, Video, X } from "lucide-react";
 import api from "@/lib/api";
 import { SlotPicker } from "./slot-picker";
 import { bookingUrl } from "./booking-settings";
@@ -50,6 +50,22 @@ export function MeetingsPanel({ onChanged }: { onChanged?: () => void }) {
   const [blocks, setBlocks] = useState<BlockRow[]>([]);
   const [blocking, setBlocking] = useState<{ date: string; start: string; end: string; title: string } | null>(null);
   const [savingBlock, setSavingBlock] = useState(false);
+  const [creating, setCreating] = useState<{ date: string; start: string; durationMin: string; name: string; phone: string; email: string; notes: string } | null>(null);
+  const [savingNew, setSavingNew] = useState(false);
+  const [moveFree, setMoveFree] = useState<{ date: string; start: string } | null>(null);
+
+  const saveNew = async () => {
+    if (!creating) return;
+    setSavingNew(true);
+    try { await api.post("/scheduling/meetings", creating); setCreating(null); load(); onChanged?.(); }
+    catch (e) { alert(errMsg(e)); }
+    finally { setSavingNew(false); }
+  };
+  const openNew = () => {
+    // Próxima hora cheia de hoje
+    const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }).format(new Date()));
+    setCreating({ date: dayKey(new Date().toISOString()), start: `${String(Math.min(h + 1, 23)).padStart(2, "0")}:00`, durationMin: "", name: "", phone: "", email: "", notes: "" });
+  };
 
   const load = useCallback(() => {
     setError("");
@@ -92,7 +108,14 @@ export function MeetingsPanel({ onChanged }: { onChanged?: () => void }) {
   const reschedule = async (iso: string) => {
     if (!moving) return;
     setBusyId(moving.id); setError("");
-    try { await api.post(`/scheduling/meetings/${moving.id}/reschedule`, { startAt: iso }); setMoving(null); load(); onChanged?.(); }
+    try { await api.post(`/scheduling/meetings/${moving.id}/reschedule`, { startAt: iso }); setMoving(null); setMoveFree(null); load(); onChanged?.(); }
+    catch (e) { alert(errMsg(e)); }
+    finally { setBusyId(null); }
+  };
+  const rescheduleFree = async () => {
+    if (!moving || !moveFree) return;
+    setBusyId(moving.id); setError("");
+    try { await api.post(`/scheduling/meetings/${moving.id}/reschedule`, moveFree); setMoving(null); setMoveFree(null); load(); onChanged?.(); }
     catch (e) { alert(errMsg(e)); }
     finally { setBusyId(null); }
   };
@@ -124,6 +147,9 @@ export function MeetingsPanel({ onChanged }: { onChanged?: () => void }) {
               {copied ? <><Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Copiado!</> : <><Copy className="w-3.5 h-3.5" /> Link de agendamento</>}
             </button>
           )}
+          <button onClick={openNew} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg text-white bg-gradient-primary hover:opacity-90">
+            <Plus className="w-3.5 h-3.5" /> Nova reunião
+          </button>
           <button onClick={() => setBlocking({ date: dayKey(new Date().toISOString()), start: "09:00", end: "11:00", title: "" })} className={btn}>
             <Ban className="w-3.5 h-3.5" /> Bloquear horário
           </button>
@@ -155,7 +181,7 @@ export function MeetingsPanel({ onChanged }: { onChanged?: () => void }) {
         <div className="surface-card p-10 text-center">
           <CalendarClock className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
           <p className="font-semibold text-foreground">{scope === "upcoming" ? "Nenhuma reunião marcada" : "Nenhuma reunião passada"}</p>
-          {scope === "upcoming" && <p className="text-sm text-muted-foreground mt-1">Quando alguém agendar pelo link, ela aparece aqui.</p>}
+          {scope === "upcoming" && <p className="text-sm text-muted-foreground mt-1">Quando alguém agendar pelo link, ou você marcar em “Nova reunião”, ela aparece aqui.</p>}
         </div>
       ) : (
         <div className="space-y-6">
@@ -262,10 +288,96 @@ export function MeetingsPanel({ onChanged }: { onChanged?: () => void }) {
           <div className="bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl w-full sm:max-w-2xl p-6">
             <div className="flex items-center justify-between mb-1">
               <h2 className="text-lg font-bold text-foreground">Remarcar reunião</h2>
-              <button onClick={() => setMoving(null)} className="p-1.5 rounded-xl hover:bg-muted/60 text-muted-foreground"><X className="w-4 h-4" /></button>
+              <button onClick={() => { setMoving(null); setMoveFree(null); }} className="p-1.5 rounded-xl hover:bg-muted/60 text-muted-foreground"><X className="w-4 h-4" /></button>
             </div>
-            <p className="text-sm text-muted-foreground mb-5">{moving.name} · atual: {dayLabel(moving.startAt)}, {time(moving.startAt)}. O cliente recebe o convite atualizado.</p>
-            <SlotPicker load={loadSlots} onConfirm={reschedule} confirmLabel="Remarcar" variant="app" busy={busyId === moving.id} />
+            <p className="text-sm text-muted-foreground mb-4">{moving.name} · atual: {dayLabel(moving.startAt)}, {time(moving.startAt)}. O cliente recebe o convite atualizado.</p>
+            <div className="flex items-center bg-muted/40 border border-border rounded-xl p-1 gap-0.5 w-fit mb-4">
+              {([[false, "Horários livres"], [true, "Outro horário"]] as const).map(([free, label]) => (
+                <button key={label} onClick={() => setMoveFree(free ? { date: dayKey(new Date().toISOString()), start: time(moving.startAt) } : null)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${!!moveFree === free ? "bg-background shadow text-primary" : "text-muted-foreground hover:text-foreground"}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {moveFree ? (
+              <div className="space-y-3">
+                <p className="text-xs text-muted-foreground">Qualquer data e hora, mesmo fora da disponibilidade ou em cima da hora. A duração continua a mesma.</p>
+                <div className="grid grid-cols-2 gap-3 max-w-sm">
+                  <label className="block">
+                    <span className="text-sm font-medium text-foreground">Data</span>
+                    <input type="date" value={moveFree.date} min={dayKey(new Date().toISOString())} onChange={(e) => setMoveFree({ ...moveFree, date: e.target.value })} className={inp} />
+                  </label>
+                  <label className="block">
+                    <span className="text-sm font-medium text-foreground">Horário</span>
+                    <input type="time" value={moveFree.start} onChange={(e) => setMoveFree({ ...moveFree, start: e.target.value })} className={inp} />
+                  </label>
+                </div>
+                <div className="flex justify-end">
+                  <button onClick={rescheduleFree} disabled={busyId === moving.id || !moveFree.date || !moveFree.start}
+                    className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-gradient-primary rounded-xl hover:opacity-90 disabled:opacity-60">
+                    {busyId === moving.id && <Loader2 className="w-4 h-4 animate-spin" />} Remarcar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <SlotPicker load={loadSlots} onConfirm={reschedule} confirmLabel="Remarcar" variant="app" busy={busyId === moving.id} />
+            )}
+          </div>
+        </div>
+      )}
+
+      {creating && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl w-full sm:max-w-md p-6 pb-safe max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-1">
+              <h2 className="text-lg font-bold text-foreground">Nova reunião</h2>
+              <button onClick={() => setCreating(null)} className="p-1.5 rounded-xl hover:bg-muted/60 text-muted-foreground"><X className="w-4 h-4" /></button>
+            </div>
+            <p className="text-sm text-muted-foreground mb-5">Marque em qualquer horário, fora do link. Cria o Meet no Google e, com e-mail, o cliente recebe o convite.</p>
+            <div className="space-y-3">
+              <label className="block">
+                <span className="text-sm font-medium text-foreground">Nome do cliente</span>
+                <input value={creating.name} maxLength={120} autoFocus onChange={(e) => setCreating({ ...creating, name: e.target.value })} className={inp} />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-sm font-medium text-foreground">WhatsApp</span>
+                  <input value={creating.phone} inputMode="tel" placeholder="(85) 99999-9999" onChange={(e) => setCreating({ ...creating, phone: e.target.value })} className={inp} />
+                </label>
+                <label className="block">
+                  <span className="text-sm font-medium text-foreground">E-mail</span>
+                  <input value={creating.email} type="email" placeholder="opcional" onChange={(e) => setCreating({ ...creating, email: e.target.value })} className={inp} />
+                </label>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <label className="block">
+                  <span className="text-sm font-medium text-foreground">Data</span>
+                  <input type="date" value={creating.date} min={dayKey(new Date().toISOString())} onChange={(e) => setCreating({ ...creating, date: e.target.value })} className={inp} />
+                </label>
+                <label className="block">
+                  <span className="text-sm font-medium text-foreground">Horário</span>
+                  <input type="time" value={creating.start} onChange={(e) => setCreating({ ...creating, start: e.target.value })} className={inp} />
+                </label>
+                <label className="block">
+                  <span className="text-sm font-medium text-foreground">Duração</span>
+                  <select value={creating.durationMin} onChange={(e) => setCreating({ ...creating, durationMin: e.target.value })} className={inp}>
+                    <option value="">Padrão</option>
+                    {[15, 30, 45, 60, 90, 120].map((n) => <option key={n} value={n}>{n} min</option>)}
+                  </select>
+                </label>
+              </div>
+              <label className="block">
+                <span className="text-sm font-medium text-foreground">Observações (opcional)</span>
+                <textarea value={creating.notes} rows={2} maxLength={1000} onChange={(e) => setCreating({ ...creating, notes: e.target.value })} className={inp} />
+              </label>
+            </div>
+            <div className="sticky bottom-0 -mx-6 px-6 pt-3 bg-card flex justify-end gap-2 mt-3">
+              <button onClick={() => setCreating(null)} className="px-4 py-2 text-sm font-medium rounded-xl border border-border text-muted-foreground hover:bg-muted/50">Voltar</button>
+              <button onClick={saveNew} disabled={savingNew || !creating.name.trim() || !creating.date || !creating.start || (!creating.phone.trim() && !creating.email.trim())}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-gradient-primary rounded-xl hover:opacity-90 disabled:opacity-60">
+                {savingNew && <Loader2 className="w-4 h-4 animate-spin" />} Marcar reunião
+              </button>
+            </div>
           </div>
         </div>
       )}
