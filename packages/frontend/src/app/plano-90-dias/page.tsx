@@ -134,11 +134,11 @@ const FAQS = [
   ["Em que formato eu recebo?", "Um PDF completo e organizado, com calendário, roteiros, legendas, sequências de Stories, referências clicáveis e checklists para usar no dia a dia."],
 ];
 
-function Phone({ src, alt, badge, className = "" }: { src: string; alt: string; badge?: string; className?: string }) {
+function Phone({ src, alt, badge, className = "", badgeClassName = "" }: { src: string; alt: string; badge?: string; className?: string; badgeClassName?: string }) {
   return (
     <div className={`relative mx-auto w-full max-w-[260px] ${className}`}>
       {badge ? (
-        <span className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-neutral-950 px-3 py-1.5 text-xs font-bold text-white shadow-lg">
+        <span className={`absolute -top-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-neutral-950 px-2.5 py-1.5 text-[10px] font-bold text-white shadow-lg sm:px-3 sm:text-xs ${badgeClassName}`}>
           {badge}
         </span>
       ) : null}
@@ -194,6 +194,7 @@ function PlanoPage() {
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-[#F7F7F1] pb-24 text-neutral-900 sm:pb-0">
+      <style>{`@keyframes plano90-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } } .plano90-marquee { animation: plano90-marquee 36s linear infinite; } .plano90-marquee:hover { animation-play-state: paused; } @media (prefers-reduced-motion: reduce) { .plano90-marquee { animation: none; } }`}</style>
       {/* Header pill flutuante */}
       <header className="fixed inset-x-0 top-3 z-40 px-3 sm:top-4 sm:px-6">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-full border border-neutral-200 bg-white/90 py-2 pl-5 pr-2 shadow-lg backdrop-blur">
@@ -233,71 +234,95 @@ function PlanoPage() {
             <p className="text-sm text-neutral-500">Pagamento único no Pix · sem mensalidade</p>
           </div>
 
-          <div className="mt-14 grid grid-cols-3 items-end gap-3 sm:gap-8">
-            <Phone src={`${IMG}/mare-story2.jpg`} alt="Arte de Stories da Maré Fitness" badge="12 semanas prontas" className="translate-y-4" />
-            <Phone src={`${IMG}/feja-vestido.jpg`} alt="Look da Fêja em foto vertical" badge={`Até ${info.deliveryHours}h no WhatsApp`} className="max-w-[300px]" />
-            <Phone src={`${IMG}/andira-story1.jpg`} alt="Arte de Stories da Andirá" badge="Feito para a sua marca" className="translate-y-4" />
-          </div>
-          <div className="mx-auto mt-6 grid max-w-3xl grid-cols-3 gap-3 text-center text-xs font-semibold text-neutral-500 sm:text-sm">
-            <span>Maré Fitness</span>
-            <span>Fêja</span>
-            <span>Andirá</span>
+          <div className="mx-auto mt-14 grid max-w-4xl grid-cols-3 items-end gap-3 sm:gap-8">
+            <div className="flex min-w-0 flex-col items-center justify-end">
+              <Phone src={`${IMG}/mare-story2.jpg`} alt="Arte de Stories da Maré Fitness" badge="12 semanas prontas" badgeClassName="hidden sm:inline-flex" className="sm:translate-y-4" />
+              <p className="mt-3 w-full text-center text-xs font-semibold text-neutral-500 sm:mt-7 sm:text-sm">Maré Fitness</p>
+            </div>
+            <div className="flex min-w-0 flex-col items-center justify-end">
+              <Phone src={`${IMG}/feja-vestido.jpg`} alt="Look da Fêja em foto vertical" badge={`Até ${info.deliveryHours}h no WhatsApp`} className="max-w-[300px]" />
+              <p className="mt-3 w-full text-center text-xs font-semibold text-neutral-500 sm:text-sm">Fêja</p>
+            </div>
+            <div className="flex min-w-0 flex-col items-center justify-end">
+              <Phone src={`${IMG}/andira-story1.jpg`} alt="Arte de Stories da Andirá" badge="Feito para a sua marca" badgeClassName="hidden sm:inline-flex" className="sm:translate-y-4" />
+              <p className="mt-3 w-full text-center text-xs font-semibold text-neutral-500 sm:mt-7 sm:text-sm">Andirá</p>
+            </div>
           </div>
         </div>
       </section>
 
       {/* Faixa de logos de clientes */}
-      <section className="bg-black px-4 py-14 sm:px-6">
+      <section className="px-4 pb-4 pt-12 sm:px-6 sm:pt-16">
         <div className="mx-auto max-w-6xl">
-          <p className="text-center text-sm font-bold uppercase tracking-wider text-neutral-400">
+          <p className="text-center text-xs font-bold uppercase tracking-wider text-neutral-500 sm:text-sm">
             Marcas de moda que já cuidam do social com a Dua
           </p>
-          <div className="mt-10 grid grid-cols-3 items-center gap-x-6 gap-y-8 sm:grid-cols-4 sm:gap-x-10 lg:grid-cols-6">
-            {LOGOS.map((logo) => (
-              <div key={logo.src} className="flex h-14 items-center justify-center sm:h-16">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={logo.src}
-                  alt={logo.alt}
-                  loading="lazy"
-                  className="max-h-full w-auto max-w-[120px] object-contain opacity-60 brightness-0 invert transition-opacity hover:opacity-90 sm:max-w-[150px]"
-                />
-              </div>
-            ))}
+          <div
+            className="relative mt-7 overflow-hidden"
+            style={{
+              maskImage: "linear-gradient(to right, transparent, black 12%, black 88%, transparent)",
+              WebkitMaskImage: "linear-gradient(to right, transparent, black 12%, black 88%, transparent)",
+            }}
+          >
+            <div className="plano90-marquee flex w-max items-center gap-10 pr-10 sm:gap-14 sm:pr-14">
+              {[...LOGOS, ...LOGOS].map((logo, i) => (
+                <div key={`${logo.src}-${i}`} className="flex h-10 w-[120px] shrink-0 items-center justify-center sm:w-[140px]" aria-hidden={i >= LOGOS.length}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={logo.src}
+                    alt={i >= LOGOS.length ? "" : logo.alt}
+                    loading="lazy"
+                    className="h-8 w-auto max-w-full object-contain opacity-50 brightness-0 transition-opacity hover:opacity-80 sm:h-9"
+                  />
+                </div>
+              ))}
+            </div>
           </div>
-          <p className="mx-auto mt-10 max-w-2xl text-center leading-relaxed text-neutral-400">
+          <p className="mx-auto mt-6 max-w-2xl text-center text-sm leading-relaxed text-neutral-600 sm:text-base">
             O Plano 90 Dias coloca essa experiência de social media no seu PDF, feito para a sua marca,
             suas peças e a sua cidade.
           </p>
         </div>
       </section>
 
-      {/* Dor */}
+      {/* Dor, com feeds completos na segunda dobra */}
       <section className="px-4 py-10 sm:px-6 sm:py-16">
-        <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-2">
-          <div>
+        <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-12">
+          <div className="order-1">
             <h2 className="text-3xl font-black tracking-tight sm:text-4xl">Isso é para você se o seu Instagram está assim</h2>
-            <ul className="mt-8 space-y-3">
-              {PAINS.map((p) => (
-                <li key={p} className="flex gap-3 rounded-2xl bg-white p-4 shadow-sm">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-950">
-                    <Check className="h-3.5 w-3.5" style={{ color: LIME }} />
+            <p className="mt-4 leading-relaxed text-neutral-600">
+              Feeds completos, com direção, são o outro lado dessa história. Não é post solto bonito, é
+              grade planejada, com cada foto no lugar certo.
+            </p>
+          </div>
+          <div className="order-2 grid grid-cols-2 items-start gap-3 sm:gap-5 lg:row-span-2">
+            {FEEDS.map((f) => (
+              <article key={f.img} className="min-w-0 overflow-hidden rounded-[1.25rem] bg-white shadow-md ring-1 ring-neutral-200/70">
+                <div className="flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-950 text-xs font-black text-white sm:h-9 sm:w-9 sm:text-sm">
+                    {f.name.charAt(0)}
                   </span>
-                  <span className="leading-relaxed text-neutral-700">{p}</span>
-                </li>
-              ))}
-            </ul>
+                  <p className="min-w-0 text-sm font-black leading-tight sm:text-base">
+                    {f.name}
+                    <span className="block truncate text-xs font-semibold text-neutral-500">{f.niche}</span>
+                  </p>
+                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={f.img} alt={f.alt} className="block aspect-[3/4] w-full object-cover" loading="lazy" />
+                <p className="hidden px-4 py-3 text-sm leading-relaxed text-neutral-600 sm:block">{f.d}</p>
+              </article>
+            ))}
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            <div className="aspect-[4/5] overflow-hidden rounded-[1.5rem]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`${IMG}/eloah-amarelo.jpg`} alt="Provador em loja da Eloah" className="h-full w-full object-cover object-top" loading="lazy" />
-            </div>
-            <div className="mt-8 aspect-[4/5] overflow-hidden rounded-[1.5rem]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`${IMG}/feja-branco.jpg`} alt="Look branco da Fêja" className="h-full w-full object-cover object-top" loading="lazy" />
-            </div>
-          </div>
+          <ul className="order-3 space-y-3 self-start">
+            {PAINS.map((p) => (
+              <li key={p} className="flex gap-3 rounded-2xl bg-white p-4 shadow-sm">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-950">
+                  <Check className="h-3.5 w-3.5" style={{ color: LIME }} />
+                </span>
+                <span className="leading-relaxed text-neutral-700">{p}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
@@ -370,7 +395,7 @@ function PlanoPage() {
               ))}
             </div>
           </div>
-          <Phone src={`${IMG}/andira-story6.jpg`} alt="Sequência de Stories da Andirá" badge="Stories escritos para você" />
+          <Phone src={`${IMG}/mare-story3.jpg`} alt="Arte de Stories da Maré Fitness com peça, preço e detalhes escritos" badge="Stories escritos para você" />
         </div>
       </section>
 
@@ -398,34 +423,6 @@ function PlanoPage() {
             <span className="absolute bottom-3 left-3 rounded-full bg-white/90 px-3 py-1.5 text-xs font-bold">
               Alit · produto simples fotografado com intenção
             </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Feeds completos */}
-      <section className="px-4 py-10 sm:px-6">
-        <div className="mx-auto max-w-5xl">
-          <h2 className="text-center text-3xl font-black tracking-tight sm:text-4xl">Feeds completos, com direção</h2>
-          <p className="mx-auto mt-3 max-w-2xl text-center text-neutral-600">
-            Não é post solto bonito. É grade planejada, com cada foto no lugar certo. O Plano 90 Dias
-            desenha essa sequência para a sua marca, semana a semana.
-          </p>
-          <div className="mt-10 grid gap-6 sm:grid-cols-2">
-            {FEEDS.map((f) => (
-              <article key={f.img} className="overflow-hidden rounded-[1.5rem] bg-white shadow-md ring-1 ring-neutral-200/70">
-                <div className="flex items-center gap-3 px-5 py-4">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-950 text-sm font-black text-white">
-                    {f.name.charAt(0)}
-                  </span>
-                  <p className="font-black leading-tight">
-                    {f.name} <span className="font-semibold text-neutral-500">· {f.niche}</span>
-                  </p>
-                </div>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={f.img} alt={f.alt} className="block aspect-[3/4] w-full object-cover" loading="lazy" />
-                <p className="px-5 py-4 text-sm leading-relaxed text-neutral-600">{f.d}</p>
-              </article>
-            ))}
           </div>
         </div>
       </section>
