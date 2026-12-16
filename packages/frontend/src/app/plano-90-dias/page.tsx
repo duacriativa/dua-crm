@@ -279,63 +279,83 @@ function PlanoPage() {
             </div>
           </div>
           <p className="mx-auto mt-6 max-w-2xl text-center text-sm leading-relaxed text-neutral-600 sm:text-base">
-            O Plano 90 Dias coloca essa experiência de social media no seu PDF, feito para a sua marca,
-            suas peças e a sua cidade.
+            É esse olhar de social media que a gente coloca no seu plano, adaptado às suas peças, à
+            sua cidade e ao momento da sua marca.
           </p>
         </div>
       </section>
 
-      {/* Dor, com feeds completos na segunda dobra */}
+      {/* Contraste: improviso hoje, direção com o plano */}
       <section className="px-4 py-10 sm:px-6 sm:py-16">
-        <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-12">
-          <div className="order-1">
-            <h2 className="text-3xl font-black tracking-tight sm:text-4xl">Isso é para você se o seu Instagram está assim</h2>
-            <p className="mt-4 leading-relaxed text-neutral-600">
-              Feeds completos, com direção, são o outro lado dessa história. Não é post solto bonito, é
-              grade planejada, com cada foto no lugar certo.
-            </p>
+        <div className="mx-auto max-w-6xl">
+          <h2 className="max-w-3xl text-3xl font-black tracking-tight sm:text-4xl">
+            Hoje é improviso. Com direção, fica assim.
+          </h2>
+          <p className="mt-4 max-w-2xl leading-relaxed text-neutral-600">
+            Se você se reconhece no primeiro lado, o problema não é a sua peça. É a falta de uma
+            sequência pensada antes de postar.
+          </p>
+
+          <div className="mt-10 grid items-start gap-10 lg:grid-cols-2 lg:gap-12">
+            <div>
+              <p className="inline-flex items-center gap-2 rounded-full bg-neutral-200 px-3 py-1.5 text-xs font-black uppercase tracking-wider text-neutral-600">
+                <X className="h-3.5 w-3.5" /> Hoje, no improviso
+              </p>
+              <ul className="mt-5 space-y-3">
+                {PAINS.map((pain) => (
+                  <li key={pain} className="flex gap-3 rounded-2xl bg-white p-4 shadow-sm">
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-200">
+                      <X className="h-3.5 w-3.5 text-neutral-500" />
+                    </span>
+                    <span className="leading-relaxed text-neutral-700">{pain}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <p className="inline-flex items-center gap-2 rounded-full bg-neutral-950 px-3 py-1.5 text-xs font-black uppercase tracking-wider text-white">
+                <Check className="h-3.5 w-3.5" style={{ color: LIME }} /> Com direção, grade planejada
+              </p>
+              <div className="mt-5 grid grid-cols-2 items-start gap-3 sm:gap-5">
+                {FEEDS.map((f) => (
+                  <article key={f.img} className="min-w-0 overflow-hidden rounded-[1.25rem] bg-white shadow-md ring-1 ring-neutral-200/70">
+                    <div className="flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-950 text-xs font-black text-white sm:h-9 sm:w-9 sm:text-sm">
+                        {f.name.charAt(0)}
+                      </span>
+                      <p className="min-w-0 text-sm font-black leading-tight sm:text-base">
+                        {f.name}
+                        <span className="block truncate text-xs font-semibold text-neutral-500">{f.niche}</span>
+                      </p>
+                    </div>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f.img} alt={f.alt} className="block aspect-[3/4] w-full object-cover" loading="lazy" />
+                    <p className="hidden px-4 py-3 text-sm leading-relaxed text-neutral-600 sm:block">{f.d}</p>
+                  </article>
+                ))}
+              </div>
+              <p className="mt-4 text-sm leading-relaxed text-neutral-600">
+                Feeds reais da Amiche e da Alit, clientes de social media da Dua. Não é post solto
+                bonito, é grade planejada, com cada foto no lugar certo. O Plano 90 Dias desenha essa
+                sequência para a sua marca.
+              </p>
+            </div>
           </div>
-          <div className="order-2 grid grid-cols-2 items-start gap-3 sm:gap-5 lg:row-span-2">
-            {FEEDS.map((f) => (
-              <article key={f.img} className="min-w-0 overflow-hidden rounded-[1.25rem] bg-white shadow-md ring-1 ring-neutral-200/70">
-                <div className="flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-950 text-xs font-black text-white sm:h-9 sm:w-9 sm:text-sm">
-                    {f.name.charAt(0)}
-                  </span>
-                  <p className="min-w-0 text-sm font-black leading-tight sm:text-base">
-                    {f.name}
-                    <span className="block truncate text-xs font-semibold text-neutral-500">{f.niche}</span>
-                  </p>
-                </div>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={f.img} alt={f.alt} className="block aspect-[3/4] w-full object-cover" loading="lazy" />
-                <p className="hidden px-4 py-3 text-sm leading-relaxed text-neutral-600 sm:block">{f.d}</p>
-              </article>
-            ))}
-          </div>
-          <ul className="order-3 space-y-3 self-start">
-            {PAINS.map((p) => (
-              <li key={p} className="flex gap-3 rounded-2xl bg-white p-4 shadow-sm">
-                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-950">
-                  <Check className="h-3.5 w-3.5" style={{ color: LIME }} />
-                </span>
-                <span className="leading-relaxed text-neutral-700">{p}</span>
-              </li>
-            ))}
-          </ul>
         </div>
       </section>
 
       {/* Inimigo */}
       <section className="px-4 py-10 sm:px-6">
         <div className="mx-auto max-w-6xl rounded-[2rem] bg-neutral-950 px-6 py-14 text-center text-white sm:px-12 sm:py-20">
-          <p className="text-sm font-bold uppercase tracking-wider" style={{ color: LIME }}>O problema tem nome: improviso</p>
+          <p className="text-sm font-bold uppercase tracking-wider" style={{ color: LIME }}>Por que isso acontece</p>
           <h2 className="mx-auto mt-4 max-w-3xl text-3xl font-black leading-tight tracking-tight sm:text-5xl">
             Sua marca não precisa de mais ideias de post. Precisa de direção.
           </h2>
           <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-white/70">
-            Ideia solta você já tem de sobra. O que falta é sequência: o que postar primeiro, o que vem
-            depois e como cada post empurra a cliente para a conversa e para a venda.
+            Ideia solta você já tem de sobra. O que falta é ordem: o que postar primeiro, o que vem
+            depois e como cada post empurra a cliente para a conversa e para a venda. É essa ordem que
+            o plano entrega pronta.
           </p>
           <div className="mt-8">{cta(`Receber meu plano por ${price}`, false)}</div>
         </div>
@@ -430,7 +450,7 @@ function PlanoPage() {
       {/* Comparação */}
       <section className="px-4 py-14 sm:px-6 sm:py-20">
         <div className="mx-auto max-w-6xl rounded-[2rem] bg-white p-6 shadow-sm sm:p-12">
-          <h2 className="text-center text-3xl font-black tracking-tight sm:text-4xl">Sem plano versus com plano</h2>
+          <h2 className="text-center text-3xl font-black tracking-tight sm:text-4xl">O que muda quando você abre o PDF</h2>
           <div className="mx-auto mt-8 flex w-fit rounded-full bg-[#F7F7F1] p-1.5">
             <button
               type="button"
