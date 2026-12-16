@@ -23,9 +23,19 @@ const brl = (v: number) =>
 const brl2 = (v: number) =>
   v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2 });
 
-const CLIENTS = [
-  "Maré Fitness", "Fêja", "Andirá", "Francine Brand", "Eloah", "Alit",
-  "Kyrefh", "Amiche", "Be Only", "Flora Minha", "Del Carmen", "Lova",
+const LOGOS = [
+  { src: "https://duacriativa.com/client-logo-1.png", alt: "Logo de marca cliente da Dua" },
+  { src: "https://duacriativa.com/client-logo-2.png", alt: "Logo de marca cliente da Dua" },
+  { src: "https://duacriativa.com/client-logo-3.png", alt: "Logo de marca cliente da Dua" },
+  { src: "https://duacriativa.com/client-logo-4.png", alt: "Logo de marca cliente da Dua" },
+  { src: "https://duacriativa.com/client-logo-5.png", alt: "Logo de marca cliente da Dua" },
+  { src: "https://duacriativa.com/IMG_9361-removebg-preview.png", alt: "Logo de marca cliente da Dua" },
+  { src: "https://duacriativa.com/images-removebg-preview.png", alt: "Logo de marca cliente da Dua" },
+  { src: "https://duacriativa.com/MYSLA%20vinho.png", alt: "Logo da Mysla, cliente da Dua" },
+  { src: "https://duacriativa.com/logo%20amofrozinha%20pink.png", alt: "Logo da Amo Frozinha, cliente da Dua" },
+  { src: "https://duacriativa.com/ID%20VISUAL%20NARA%20PAIVA_LOGO%20PRINCIPAL%20FUNDO%20CLARO%20RETANGULAR_SEM%20FUNDO.png", alt: "Logo da Nara Paiva, cliente da Dua" },
+  { src: "https://duacriativa.com/LOGO-AMICHE---2024---PNG---BLACK.png", alt: "Logo da Amiche, cliente da Dua" },
+  { src: "https://duacriativa.com/NOVA%20MARCA-VERMELHA.png", alt: "Logo de marca cliente da Dua" },
 ];
 
 const PAINS = [
@@ -228,18 +238,26 @@ function PlanoPage() {
         </div>
       </section>
 
-      {/* Faixa de clientes */}
-      <section className="px-4 py-14 sm:px-6">
-        <div className="mx-auto max-w-6xl rounded-[2rem] bg-white p-6 shadow-sm sm:p-10">
-          <p className="text-center text-sm font-bold uppercase tracking-wider text-neutral-500">
-            Marcas que já cuidam do social com a Dua
+      {/* Faixa de logos de clientes */}
+      <section className="bg-black px-4 py-14 sm:px-6">
+        <div className="mx-auto max-w-6xl">
+          <p className="text-center text-sm font-bold uppercase tracking-wider text-neutral-400">
+            Marcas de moda que já cuidam do social com a Dua
           </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-lg font-black tracking-tight text-neutral-800 sm:text-xl">
-            {CLIENTS.map((c) => (
-              <span key={c}>{c}</span>
+          <div className="mt-10 grid grid-cols-3 items-center gap-x-6 gap-y-8 sm:grid-cols-4 sm:gap-x-10 lg:grid-cols-6">
+            {LOGOS.map((logo) => (
+              <div key={logo.src} className="flex h-14 items-center justify-center sm:h-16">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={logo.src}
+                  alt={logo.alt}
+                  loading="lazy"
+                  className="max-h-full w-auto max-w-[120px] object-contain opacity-60 brightness-0 invert transition-opacity hover:opacity-90 sm:max-w-[150px]"
+                />
+              </div>
             ))}
           </div>
-          <p className="mx-auto mt-6 max-w-2xl text-center text-neutral-600">
+          <p className="mx-auto mt-10 max-w-2xl text-center leading-relaxed text-neutral-400">
             O Plano 90 Dias coloca essa experiência de social media no seu PDF, feito para a sua marca,
             suas peças e a sua cidade.
           </p>
