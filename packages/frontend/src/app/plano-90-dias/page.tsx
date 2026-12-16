@@ -197,9 +197,12 @@ function PlanoPage() {
       <style>{`@keyframes plano90-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } } .plano90-marquee { animation: plano90-marquee 36s linear infinite; } .plano90-marquee:hover { animation-play-state: paused; } @media (prefers-reduced-motion: reduce) { .plano90-marquee { animation: none; } }`}</style>
       {/* Header pill flutuante */}
       <header className="fixed inset-x-0 top-3 z-40 px-3 sm:top-4 sm:px-6">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-full border border-neutral-200 bg-white/90 py-2 pl-5 pr-2 shadow-lg backdrop-blur">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="whitespace-nowrap font-black tracking-tight">Dua Criativa.</span>
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-full border border-neutral-200 bg-white/90 py-2 pl-3 pr-2 shadow-lg backdrop-blur sm:pl-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`${IMG}/icone-dua.png`} alt="" aria-hidden="true" className="h-9 w-9 shrink-0 rounded-xl object-cover" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`${IMG}/logo-dua-preta.png`} alt="Dua Criativa" className="h-7 w-auto shrink-0 object-contain sm:h-8" />
             <span className="hidden truncate text-sm text-neutral-500 md:block">
               Plano de Conteúdo 90 Dias para marcas de moda
             </span>
@@ -598,7 +601,11 @@ function PlanoPage() {
       {/* Fecho */}
       <section className="px-4 py-14 sm:px-6 sm:py-20">
         <div className="mx-auto max-w-6xl rounded-[2rem] bg-neutral-950 px-6 py-14 text-center text-white sm:px-12 sm:py-20">
-          <h2 className="mx-auto max-w-3xl text-3xl font-black leading-tight tracking-tight sm:text-5xl">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`${IMG}/icone-dua.png`} alt="" aria-hidden="true" loading="lazy" className="mx-auto h-12 w-12 rounded-2xl object-cover" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`${IMG}/logo-dua-branca.png`} alt="Dua Criativa" loading="lazy" className="mx-auto mt-4 h-10 w-auto object-contain" />
+          <h2 className="mx-auto mt-8 max-w-3xl text-3xl font-black leading-tight tracking-tight sm:text-5xl">
             Continuar improvisando ou receber o plano amanhã?
           </h2>
           <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-white/70">
@@ -611,7 +618,9 @@ function PlanoPage() {
       </section>
 
       <footer className="px-4 pb-10 text-center text-sm text-neutral-500">
-        Dua Criativa · Marketing para marcas de moda · Fortaleza
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`${IMG}/logo-dua-preta.png`} alt="Dua Criativa" loading="lazy" className="mx-auto mb-3 h-6 w-auto object-contain opacity-80" />
+        Marketing para marcas de moda · Fortaleza
       </footer>
 
       {/* Barra fixa mobile */}

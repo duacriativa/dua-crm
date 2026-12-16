@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
+  icons: {
+    icon: "/plano-90-dias/icone-dua.png",
+    shortcut: "/plano-90-dias/icone-dua.png",
+    apple: "/plano-90-dias/icone-dua.png",
+  },
   title: "Plano de Conteúdo 90 Dias · Dua Criativa",
   description:
     "90 dias de conteúdo da sua marca de moda, prontos para executar: estratégia, calendário de 12 semanas, roteiros de Reels, legendas e Stories escritos. PDF em até 24h no seu WhatsApp.",
