@@ -99,13 +99,21 @@ const INCLUDED = [
   { icon: Target, t: "Metas mês a mês", d: "Metas de 90 dias com números para acompanhar toda semana." },
 ];
 
-const CASES = [
-  { img: `${IMG}/mare-story3.jpg`, name: "Maré Fitness", niche: "moda fitness", d: "Arte de Stories feita para vender o look do dia." },
-  { img: `${IMG}/feja-vinho.jpg`, name: "Fêja", niche: "moda feminina", d: "Look apresentado com intenção, pronto para o feed." },
-  { img: `${IMG}/andira-story3.jpg`, name: "Andirá", niche: "coleção", d: "Sequência de Stories que apresenta a coleção peça a peça." },
-  { img: `${IMG}/eloah-amarelo.jpg`, name: "Eloah", niche: "provador em loja", d: "Provador real, do jeito que a cliente se imagina usando." },
-  { img: `${IMG}/francine-casal-crop.jpg`, name: "Francine Brand", niche: "campanha", d: "Campanha com cara de marca, sem produção gigante." },
-  { img: `${IMG}/andira-lume.jpg`, name: "Andirá", niche: "coleção Lume", d: "Identidade de coleção aplicada em todas as peças de conteúdo." },
+const FEEDS = [
+  {
+    img: `${IMG}/feed-amiche.jpg`,
+    name: "Amiche",
+    niche: "moda feminina",
+    alt: "Feed completo da Amiche, grade de posts de moda feminina em vermelho e branco planejada pela Dua",
+    d: "Grade em vermelho e branco, coleção apresentada com ritmo e identidade em cada post.",
+  },
+  {
+    img: `${IMG}/feed-alit.jpg`,
+    name: "Alit",
+    niche: "moda fitness",
+    alt: "Feed completo da Alit, grade de posts de moda fitness com produto, corpo e detalhe planejada pela Dua",
+    d: "Produto, corpo e detalhe alternando na medida certa, sem feed repetido nem foto solta.",
+  },
 ];
 
 const WEEK = [
@@ -394,24 +402,28 @@ function PlanoPage() {
         </div>
       </section>
 
-      {/* Galeria de cases */}
+      {/* Feeds completos */}
       <section className="px-4 py-10 sm:px-6">
-        <div className="mx-auto max-w-6xl">
-          <h2 className="text-center text-3xl font-black tracking-tight sm:text-4xl">Quem já tem direção no conteúdo</h2>
+        <div className="mx-auto max-w-5xl">
+          <h2 className="text-center text-3xl font-black tracking-tight sm:text-4xl">Feeds completos, com direção</h2>
           <p className="mx-auto mt-3 max-w-2xl text-center text-neutral-600">
-            Cases reais de social media da Dua. É esse padrão de conteúdo que o plano desenha para a sua marca.
+            Não é post solto bonito. É grade planejada, com cada foto no lugar certo. O Plano 90 Dias
+            desenha essa sequência para a sua marca, semana a semana.
           </p>
-          <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-3">
-            {CASES.map((c) => (
-              <article key={c.img} className="overflow-hidden rounded-[1.5rem] bg-white shadow-sm">
-                <div className="aspect-[4/5] overflow-hidden bg-neutral-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={c.img} alt={`${c.name}, ${c.niche}`} className="h-full w-full object-cover object-top" loading="lazy" />
+          <div className="mt-10 grid gap-6 sm:grid-cols-2">
+            {FEEDS.map((f) => (
+              <article key={f.img} className="overflow-hidden rounded-[1.5rem] bg-white shadow-md ring-1 ring-neutral-200/70">
+                <div className="flex items-center gap-3 px-5 py-4">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-950 text-sm font-black text-white">
+                    {f.name.charAt(0)}
+                  </span>
+                  <p className="font-black leading-tight">
+                    {f.name} <span className="font-semibold text-neutral-500">· {f.niche}</span>
+                  </p>
                 </div>
-                <div className="p-4 sm:p-5">
-                  <p className="font-black">{c.name} <span className="font-semibold text-neutral-500">· {c.niche}</span></p>
-                  <p className="mt-1 hidden text-sm leading-relaxed text-neutral-600 sm:block">{c.d}</p>
-                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={f.img} alt={f.alt} className="block aspect-[3/4] w-full object-cover" loading="lazy" />
+                <p className="px-5 py-4 text-sm leading-relaxed text-neutral-600">{f.d}</p>
               </article>
             ))}
           </div>
