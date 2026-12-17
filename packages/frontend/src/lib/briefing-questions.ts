@@ -121,3 +121,59 @@ export function formatAnswer(value: BriefingAnswer | undefined): string {
   if (typeof value === "string") return value;
   return value.map((item) => typeof item === "string" ? item : `@${item.handle}${item.confirmed ? " (confirmado)" : " (não confirmado)"}`).join(", ");
 }
+
+export interface BriefingScreen {
+  id: string;
+  block: BriefingBlock;
+  title: string;
+  hint: string;
+  keys: string[];
+}
+
+/**
+ * Telas agrupadas: as chaves de resposta não mudam, então rascunhos e
+ * briefings já criados continuam compatíveis. Só muda quantas perguntas
+ * aparecem juntas em cada tela.
+ */
+export const BRIEFING_SCREENS: BriefingScreen[] = [
+  { id: "inicio", block: "marca", title: "Para começar", hint: "O que você fechou e a história por trás do nome da marca.", keys: ["servicos", "significado_nome"] },
+  { id: "marca", block: "marca", title: "Sua marca em poucas palavras", hint: "O que ela é e o que faz ela ser diferente.", keys: ["descricao_marca", "diferenciais"] },
+  { id: "canais-loja", block: "marca", title: "Onde a marca está", hint: "Redes sociais e loja física, se tiver.", keys: ["redes_sociais", "loja_fisica", "loja_fisica_detalhes"] },
+  { id: "canais-venda", block: "marca", title: "Como a marca vende", hint: "Loja virtual e atacado, se fizerem parte do negócio.", keys: ["loja_virtual", "loja_virtual_link", "atacado", "atacado_detalhes"] },
+  { id: "referencias", block: "marca", title: "Concorrentes e referências", hint: "Quem disputa o mesmo cliente e quem inspira a marca.", keys: ["concorrentes", "referencias_marca"] },
+  { id: "estrategias", block: "marca", title: "O que já foi tentado", hint: "Estratégias que a marca já usa hoje.", keys: ["estrategias", "estrategias_impedimento"] },
+  { id: "publico", block: "marca", title: "Quem compra da marca", hint: "Público, desejos e dificuldades de quem compra.", keys: ["publico_alvo", "publico_desejos", "publico_problemas"] },
+  { id: "produtos", block: "marca", title: "Produtos e preços", hint: "Categorias, faixa de preço e ritmo de lançamento.", keys: ["categorias_produtos", "preco_ticket", "colecoes", "frequencia_lancamentos"] },
+  { id: "identidade", block: "marca", title: "Identidade e valores", hint: "O que já existe de identidade visual e no que a marca acredita.", keys: ["identidade_visual", "valores"] },
+  { id: "percepcao", block: "marca", title: "Como a marca quer ser vista", hint: "Escolha as opções e complete com suas palavras.", keys: ["percepcao", "percepcao_descricao"] },
+  { id: "metas", block: "marca", title: "Metas e combinados", hint: "Datas, meta dos próximos 90 dias e como aprova o trabalho.", keys: ["datas_importantes", "meta_90_dias", "aprovacao", "espaco_livre"] },
+
+  { id: "social-tom", block: "social", title: "Tom de voz", hint: "Como a marca fala nas redes sociais.", keys: ["social_tom_voz", "social_tom_descricao"] },
+  { id: "social-objetivos", block: "social", title: "Objetivos do conteúdo", hint: "O que você espera do trabalho de rede social.", keys: ["social_objetivos", "social_expectativas"] },
+  { id: "social-limites", block: "social", title: "Limites e quem aparece", hint: "O que evitar e quem pode aparecer nos conteúdos.", keys: ["social_nao_abordar", "social_quem_aparece"] },
+  { id: "social-captacao", block: "social", title: "Captação e prioridades", hint: "Rotina de gravação e produtos que merecem destaque.", keys: ["social_captacao", "social_produtos_prioritarios"] },
+  { id: "social-formatos", block: "social", title: "Formatos e materiais", hint: "O que testar, referências e materiais disponíveis.", keys: ["social_formatos", "social_referencias", "social_materiais"] },
+
+  { id: "trafego-objetivo", block: "trafego", title: "Objetivo e verba", hint: "Para onde o anúncio leva e quanto dá para investir.", keys: ["trafego_objetivo", "trafego_verba"] },
+  { id: "trafego-historico-site", block: "trafego", title: "Histórico e site", hint: "O que já foi anunciado e como está a loja virtual.", keys: ["trafego_historico", "trafego_site"] },
+  { id: "trafego-atendimento", block: "trafego", title: "Atendimento e região", hint: "WhatsApp de vendas e onde os anúncios vão rodar.", keys: ["trafego_whatsapp", "trafego_regiao"] },
+  { id: "trafego-produtos", block: "trafego", title: "Produtos e margem", hint: "O que escalar, margem e condições comerciais.", keys: ["trafego_produtos", "trafego_economia", "trafego_condicoes"] },
+  { id: "trafego-acessos", block: "trafego", title: "Acessos e meta", hint: "Acessos liberados, IDs, restrições e meta de faturamento.", keys: ["trafego_acessos", "trafego_ids", "trafego_restricoes", "trafego_meta"] },
+];
+
+export interface VisibleBriefingScreen extends BriefingScreen {
+  questions: BriefingQuestion[];
+}
+
+export function visibleScreens(answers: BriefingAnswers, services: BriefingService[]): VisibleBriefingScreen[] {
+  const visible = new Map(visibleQuestions(answers, services).map((q) => [q.key, q]));
+  return BRIEFING_SCREENS
+    .map((screen) => ({
+      ...screen,
+      questions: screen.keys.flatMap((key) => {
+        const question = visible.get(key);
+        return question ? [question] : [];
+      }),
+    }))
+    .filter((screen) => screen.questions.length > 0);
+}
