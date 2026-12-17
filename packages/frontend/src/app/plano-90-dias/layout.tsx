@@ -4,9 +4,9 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://duacriativa.com"),
   alternates: { canonical: "/plano-90-dias" },
   icons: {
-    icon: "/plano-90-dias/icone-dua.png",
-    shortcut: "/plano-90-dias/icone-dua.png",
-    apple: "/plano-90-dias/icone-dua.png",
+    icon: "/plano-90-dias/icon.svg",
+    shortcut: "/plano-90-dias/icon.svg",
+    apple: "/plano-90-dias/icon.svg",
   },
   title: "Plano de Conteúdo 90 Dias · Dua Criativa",
   description:
