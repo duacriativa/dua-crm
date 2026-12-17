@@ -5,9 +5,9 @@ Funil: diagnóstico gratuito (`/diagnostico/[token]`) → chamada no PDF → pá
 
 ## Links
 
-- Página de venda (sem login): `https://crm.duacriativa.com.br/plano-90-dias`
+- Página de venda (sem login): `https://duacriativa.com/plano-90-dias`
 - Questionário (uma pergunta por tela): `/plano-90-dias/questionario`
-- Vindo do diagnóstico, com nome, WhatsApp, e-mail e @ já preenchidos: `https://crm.duacriativa.com.br/plano-90-dias?d=<token do diagnóstico>` (o token segue para o questionário)
+- Vindo do diagnóstico, com nome, WhatsApp, e-mail e @ já preenchidos: `https://duacriativa.com/plano-90-dias?d=<token do diagnóstico>` (o token segue para o questionário)
 - Acompanhamento do cliente (Pix, prazo e PDF): `/plano-90-dias/pedido/<token do pedido>`
 - Equipe: menu **Planos 90 dias** (`/dashboard/planos`)
 

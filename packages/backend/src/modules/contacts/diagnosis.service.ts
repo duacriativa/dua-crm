@@ -52,7 +52,7 @@ export function planOffer(token: string) {
     deliveryHours: Number(process.env.PLAN_DELIVERY_HOURS || 24),
     pitch: 'Um plano de 3 meses só para a sua marca: o que postar, roteiros, stories e o que contratar.',
     path,
-    url: `${appUrl()}${path}`,
+    url: `https://duacriativa.com${path}`,
   };
 }
 
