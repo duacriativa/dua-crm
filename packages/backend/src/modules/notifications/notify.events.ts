@@ -11,6 +11,7 @@ export const NOTIFY_EVENTS = {
   plan_order: { label: 'Plano 90 dias', sub: 'Pix confirmado e plano pronto para revisão' },
   sales_task: { label: 'Tarefas do comercial', sub: 'Tarefa nova na tela Tarefas (regras automáticas e leitura diária da IA)' },
   client_profile: { label: 'Ficha de cadastro', sub: 'Cliente preencheu ou atualizou a ficha pelo link' },
+  briefing: { label: 'Briefing', sub: 'Cliente preencheu ou atualizou o briefing pelo link' },
   birthday: { label: 'Aniversário de cliente', sub: '7 dias antes (presente) e no dia (mensagem de parabéns pronta)' },
 } as const;
 
