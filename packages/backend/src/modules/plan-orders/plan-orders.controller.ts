@@ -23,8 +23,8 @@ export class PublicPlanController {
   constructor(private readonly orders: PlanOrdersService) {}
 
   @Get()
-  info(@Query('d') diagnosisToken?: string) {
-    return this.orders.publicInfo(diagnosisToken);
+  info(@Query('d') diagnosisToken?: string, @Query('oferta') offer?: string) {
+    return this.orders.publicInfo(diagnosisToken, offer);
   }
 
   /** Confere um @ enquanto a cliente digita: foto, nome e seguidores, ou o motivo de não achar. */
@@ -62,6 +62,12 @@ export class PlanOrdersController {
   @Get()
   list(@Request() req: any, @Query('status') status?: string) {
     return this.orders.list(req.user.tenantId, status || undefined);
+  }
+
+  /** Gera um link da página com preço de oferta e prazo. */
+  @Post('offer')
+  offer(@Body() body: any) {
+    return this.orders.createOffer(body);
   }
 
   @Get(':id')

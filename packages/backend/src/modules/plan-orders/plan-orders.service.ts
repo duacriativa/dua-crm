@@ -9,10 +9,11 @@ import { NotifyService } from '../notifications/notify.service';
 import { InstagramProfileService, normalizeInstagramHandle } from '../contacts/instagram-profile.service';
 import { normalizePhone, phoneVariants } from '../../common/phone.util';
 import {
-  PLAN_FORM_OPTIONS, PLAN_TAGS, PlanStatus, planConfig, planOrderUrl, planPdfUrl,
+  PLAN_FORM_OPTIONS, PLAN_TAGS, PlanStatus, planConfig, planOrderUrl, planPageUrl, planPdfUrl,
 } from './plan.config';
 import { PLAN_PARTS, PlanContent, PlanPart, generatePlan } from './plan-generator';
 import { PlanAnswers, PlanBrandRef, isIsoDate, planStartDate, unconfirmedHandles } from './plan-brief';
+import { OFFER_GRACE_MS, offerActive, readOffer, signOffer } from './plan-offer';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const HANDLE_RE = /^[a-z0-9._]{1,30}$/;
@@ -77,8 +78,10 @@ export class PlanOrdersService {
   // ── Página pública ────────────────────────────────────────────────────────
 
   /** Dados da página de venda; com o token do diagnóstico, já devolve o contato para preencher o formulário. */
-  async publicInfo(diagnosisToken?: string) {
+  async publicInfo(diagnosisToken?: string, offerToken?: string) {
     const c = planConfig();
+    const o = readOffer(offerToken);
+    const offer = o && o.price < c.price ? { price: o.price, fullPrice: c.price, expiresAt: o.expiresAt.toISOString(), active: offerActive(o) } : null;
     let prefill: Record<string, string> | null = null;
     if (diagnosisToken) {
       const d = await this.prisma.instagramDiagnosis.findUnique({
@@ -95,8 +98,8 @@ export class PlanOrdersService {
       }
     }
     return {
-      productName: c.productName, price: c.price, deliveryHours: c.deliveryHours,
-      options: PLAN_FORM_OPTIONS, prefill, sandbox: this.asaas.isSandbox,
+      productName: c.productName, price: offer?.active ? offer.price : c.price, deliveryHours: c.deliveryHours,
+      options: PLAN_FORM_OPTIONS, prefill, sandbox: this.asaas.isSandbox, offer,
     };
   }
 
@@ -130,8 +133,28 @@ export class PlanOrdersService {
     }));
   }
 
+  /** Link de oferta (preço menor, com prazo) para a equipe mandar no WhatsApp. */
+  createOffer(body: any) {
+    const c = planConfig();
+    const price = Math.round(Number(body?.price) * 100) / 100;
+    const hours = Number(body?.hours);
+    if (!(price >= 1 && price < c.price)) throw new BadRequestException(`O preço da oferta precisa ficar entre R$ 1 e R$ ${c.price - 1}.`);
+    if (!(hours >= 1 && hours <= 720)) throw new BadRequestException('A validade precisa ficar entre 1 hora e 30 dias.');
+    const expiresAt = new Date(Date.now() + hours * 3600_000);
+    const token = signOffer({ price, expiresAt });
+    return { url: `${planPageUrl()}?oferta=${token}`, price, fullPrice: c.price, expiresAt: expiresAt.toISOString() };
+  }
+
   async create(body: any) {
     const c = planConfig();
+    let price = c.price;
+    const offer = readOffer(typeof body?.offer === 'string' ? body.offer : undefined);
+    if (offer && offer.price < c.price) {
+      if (!offerActive(offer, Date.now(), OFFER_GRACE_MS)) {
+        throw new BadRequestException(`Essa oferta acabou. Recarregue a página para ver o valor atual (R$ ${c.price}).`);
+      }
+      price = offer.price;
+    }
     const s = (v: any, max: number) => String(v ?? '').trim().slice(0, max);
     const oneOf = (v: any, options: string[]) => (options.includes(s(v, 80)) ? s(v, 80) : undefined);
     const launch = oneOf(body?.lancamentoStatus, ['data', 'sem_data', 'nao']) as PlanAnswers['lancamentoStatus'];
@@ -185,7 +208,7 @@ export class PlanOrdersService {
       where: { tenantId, cpfCnpj, status: 'AWAITING_PAYMENT', asaasPaymentId: { not: null }, createdAt: { gt: new Date(Date.now() - 20 * 3600_000) } },
       orderBy: { createdAt: 'desc' },
     });
-    if (open && open.value === c.price) {
+    if (open && open.value === price) {
       await this.prisma.planOrder.update({
         where: { id: open.id },
         data: { name, phone, email, instagramHandle, answers: answers as any, contactId: contact.id, diagnosisToken: diagnosisToken ?? open.diagnosisToken },
@@ -199,7 +222,7 @@ export class PlanOrdersService {
     let order = await this.prisma.planOrder.create({
       data: {
         tenantId, contactId: contact.id, token: crypto.randomBytes(24).toString('base64url'),
-        productName: c.productName, value: c.price, name, phone, email, cpfCnpj, instagramHandle,
+        productName: c.productName, value: price, name, phone, email, cpfCnpj, instagramHandle,
         answers: answers as any, diagnosisToken,
       },
     });
@@ -209,7 +232,7 @@ export class PlanOrdersService {
         name, cpfCnpj, email, mobilePhone: phone.replace(/^\+55/, ''), externalReference: contact.id,
       });
       const payment = await this.asaas.createPixPayment({
-        customer: customer.id, value: c.price, dueDate: tomorrowBr(),
+        customer: customer.id, value: price, dueDate: tomorrowBr(),
         description: `${c.productName} - @${instagramHandle}`, externalReference: order.id,
       });
       const qr = await this.asaas.getPixQrCode(payment.id);
@@ -226,7 +249,7 @@ export class PlanOrdersService {
       throw new ServiceUnavailableException('Não conseguimos gerar o Pix agora. Tente de novo em alguns minutos ou fale com a gente no WhatsApp.');
     }
 
-    await this.note(order, `🧾 Pedido do ${c.productName} (R$ ${c.price}) criado pela página. Aguardando o Pix.`);
+    await this.note(order, `🧾 Pedido do ${c.productName} (R$ ${price}${price < c.price ? `, link de oferta; cheio R$ ${c.price}` : ''}) criado pela página. Aguardando o Pix.`);
     if (pending.length) {
       await this.note(order, `⚠️ @ não confirmados no questionário, para revisar antes de aprovar o plano: ${pending.map((h) => `@${h}`).join(', ')}`);
     }
