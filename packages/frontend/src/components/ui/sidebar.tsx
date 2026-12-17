@@ -34,6 +34,7 @@ const navItems: NavItem[] = [
   { icon: LayoutDashboard, label: "Dashboard",      href: "/dashboard",               section: "Vendas" },
   { icon: Users,           label: "Clientes",       href: "/dashboard/contatos",      section: "Vendas" },
   { icon: Contact,         label: "Cadastros",      href: "/dashboard/cadastros",     section: "Vendas" },
+  { icon: FileText,    label: "Briefings",      href: "/dashboard/briefings",     section: "Vendas" },
   { icon: Kanban,          label: "Funil",          href: "/dashboard/funil",         section: "Vendas" },
   { icon: MessageCircle,   label: "Conversas",      href: "/dashboard/conversas",     section: "Vendas", badge: 12 },
   { icon: ListChecks,      label: "Tarefas",        href: "/dashboard/tarefas",       section: "Vendas" },
