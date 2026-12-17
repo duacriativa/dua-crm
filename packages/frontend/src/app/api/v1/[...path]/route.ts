@@ -1,15 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const BACKEND = (
+const CONFIGURED_BACKEND = (
   process.env.BACKEND_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
   'http://localhost:3001'
 ).replace(/\/$/, '');
 
+/**
+ * Ambientes de PR da Railway herdam BACKEND_URL de produção. Quando o
+ * frontend está no domínio do PR, o backend certo é o serviço irmão do
+ * mesmo ambiente: dua-crm-<env> -> renewed-youth-<env>.
+ * Em produção (crm.duacriativa.com.br) vale o BACKEND_URL configurado.
+ */
+function backendFor(req: NextRequest): string {
+  const host = (req.headers.get('x-forwarded-host') || req.headers.get('host') || '')
+    .split(',')[0]
+    .trim()
+    .split(':')[0]
+    .toLowerCase();
+  const preview = host.match(/^dua-crm-([a-z0-9-]+-pr-\d+)\.up\.railway\.app$/);
+  if (preview) return `https://renewed-youth-${preview[1]}.up.railway.app`;
+  return CONFIGURED_BACKEND;
+}
+
 const SKIP_HEADERS = new Set(['host', 'connection', 'transfer-encoding', 'content-length']);
 
 async function proxy(req: NextRequest, path: string[]): Promise<NextResponse> {
-  const url = `${BACKEND}/api/v1/${path.join('/')}${req.nextUrl.search}`;
+  const backend = backendFor(req);
+  const url = `${backend}/api/v1/${path.join('/')}${req.nextUrl.search}`;
 
   const headers = new Headers();
   req.headers.forEach((value, key) => {
@@ -34,7 +52,7 @@ async function proxy(req: NextRequest, path: string[]): Promise<NextResponse> {
   } catch (e: any) {
     const code = e?.cause?.code ?? e?.code ?? 'UNKNOWN';
     const msg = code === 'ECONNREFUSED'
-      ? `Backend offline — ECONNREFUSED conectando em ${BACKEND}`
+      ? `Backend offline — ECONNREFUSED conectando em ${backend}`
       : `Proxy error (${code}): ${e.message ?? String(e)}`;
 
     console.error('[api-proxy] ERRO:', msg, '| url:', url);

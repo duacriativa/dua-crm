@@ -163,6 +163,7 @@ model Tenant {
   scheduleBlocks   ScheduleBlock[]
   salesTasks       SalesTask[]
   clientProfiles   ClientProfile[]
+  briefings        Briefing[]
   metaCredential   MetaCredential?
   auditLogs        AuditLog[]
   pipelines        Pipeline[]
@@ -257,6 +258,7 @@ model Contact {
   planOrders     PlanOrder[]
   salesTasks     SalesTask[]
   clientProfile  ClientProfile?
+  briefings      Briefing[]
 
   @@unique([tenantId, phone])
   @@unique([tenantId, instagramId])
@@ -517,6 +519,7 @@ model Contract {
   updatedAt       DateTime            @updatedAt
 
   financialEntries FinancialEntry[]
+  briefings        Briefing[]
 
   @@index([tenantId])
   @@index([tenantId, status])
@@ -896,7 +899,35 @@ model ClientProfile {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
+  briefings Briefing[]
+
   @@index([tenantId, status])
+}
+
+/// Briefing único de social e tráfego: link /briefing/[token], blocos conforme os serviços fechados.
+model Briefing {
+  id              String    @id @default(cuid())
+  tenantId        String
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contactId       String?
+  contact         Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  clientProfileId String?
+  clientProfile   ClientProfile? @relation(fields: [clientProfileId], references: [id], onDelete: SetNull)
+  contractId      String?
+  contract        Contract? @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  token           String    @unique
+  services        Json      // ["SOCIAL_MEDIA", "PAID_TRAFFIC"]
+  answers         Json      @default("{}")
+  status          String    @default("PENDING") // PENDING | COMPLETE
+  linkSentAt      DateTime?
+  submittedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([tenantId, status])
+  @@index([contactId])
+  @@index([clientProfileId])
+  @@index([contractId])
 }
 
 // Eventos de conversão enviados à Meta (CAPI / Business Messaging): auditoria e deduplicação

@@ -332,6 +332,57 @@ const FIELDS: { key: keyof Profile; label: string; wide?: boolean; area?: boolea
 ];
 
 /** Ficha completa: ver, corrigir, marcar ativo/inativo e reenviar o link. */
+function BriefingButton({ p }: { p: Profile }) {
+  const [services, setServices] = useState<string[]>(["SOCIAL_MEDIA", "PAID_TRAFFIC"]);
+  const [created, setCreated] = useState<{ url: string; message: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const { copied, copy } = useCopy();
+  const toggle = (service: string) => setServices((current) => current.includes(service) ? current.filter((s) => s !== service) : [...current, service]);
+  const create = async () => {
+    if (!services.length) { setError("Escolha pelo menos um serviço."); return; }
+    setSaving(true); setError("");
+    try {
+      const r = await api.post("/briefings", { clientProfileId: p.id, contactId: p.contactId ?? undefined, services });
+      setCreated(r.data);
+    } catch (e) { setError(errMsg(e)); } finally { setSaving(false); }
+  };
+  return (
+    <div className="rounded-2xl border border-border bg-muted/30 p-4 space-y-3">
+      <div>
+        <p className="font-semibold text-sm">Briefing de social e tráfego</p>
+        <p className="text-xs text-muted-foreground mt-0.5">Gere um link único para este cliente. O rascunho salva sozinho.</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {([["SOCIAL_MEDIA", "Rede social"], ["PAID_TRAFFIC", "Tráfego pago"]] as const).map(([service, label]) => (
+          <button key={service} type="button" onClick={() => toggle(service)}
+            className={`px-3 py-2 rounded-lg border text-sm font-semibold ${services.includes(service) ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-muted"}`}>
+            {label}
+          </button>
+        ))}
+        <button type="button" disabled={saving} onClick={create}
+          className="px-3 py-2 rounded-lg bg-neutral-950 text-white text-sm font-semibold disabled:opacity-60 inline-flex items-center gap-2">
+          {saving && <Loader2 className="w-4 h-4 animate-spin" />} Gerar briefing
+        </button>
+      </div>
+      {created && (
+        <div className="flex flex-wrap gap-2">
+          <a href={waLink(p.phone, created.message)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold">
+            <MessageCircle className="w-4 h-4" /> Mandar pelo WhatsApp
+          </a>
+          <button type="button" onClick={() => copy("briefing-url", created.url)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border text-sm hover:bg-muted">
+            {copied === "briefing-url" ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />} Copiar link
+          </button>
+          <a href="/dashboard/briefings" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border text-sm hover:bg-muted">
+            <ExternalLink className="w-4 h-4" /> Ver briefings
+          </a>
+        </div>
+      )}
+      {error && <p className="text-sm text-red-500">{error}</p>}
+    </div>
+  );
+}
+
 function ProfileDrawer({ p, onClose, onSaved }: { p: Profile; onClose: () => void; onSaved: () => void }) {
   const initial = () => Object.fromEntries(FIELDS.map((f) => [f.key, f.fmt ? f.fmt(p[f.key] as string | null) : ((p[f.key] as string | null) ?? "")])) as Record<string, string>;
   const [form, setForm] = useState(initial);
@@ -405,6 +456,8 @@ function ProfileDrawer({ p, onClose, onSaved }: { p: Profile; onClose: () => voi
               Marcar como {p.clientStatus === "ACTIVE" ? "inativo" : "ativo"}
             </button>
           </div>
+
+          <BriefingButton p={p} />
 
           <div className="grid grid-cols-2 gap-x-4 gap-y-3">
             {FIELDS.map((f) => (
