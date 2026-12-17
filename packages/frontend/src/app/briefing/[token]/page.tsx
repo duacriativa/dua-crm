@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2, Pencil, Plus, Save } from "lucide-react";
 import {
   BLOCK_LABEL, BriefingAnswers, BriefingQuestion, BriefingService,
-  formatAnswer, servicesFromAnswers, visibleQuestions,
+  formatAnswer, servicesFromAnswers, visibleQuestions, visibleScreens,
 } from "@/lib/briefing-questions";
 import { BrandSlot, Slot, emptySlot } from "../../plano-90-dias/questionario/brand-slot";
 
@@ -68,8 +68,10 @@ export default function BriefingPage({ params }: { params: { token: string } }) 
     [answers, data?.services],
   );
   const questions = useMemo(() => visibleQuestions(answers, services), [answers, services]);
-  const review = step >= questions.length;
-  const question = questions[Math.min(step, Math.max(questions.length - 1, 0))];
+  const screens = useMemo(() => visibleScreens(answers, services), [answers, services]);
+  const review = step >= screens.length;
+  const screen = screens[Math.min(step, Math.max(screens.length - 1, 0))];
+  const screenOf = (key: string) => Math.max(0, screens.findIndex((item) => item.keys.includes(key)));
 
   const persist = useCallback(async (next: BriefingAnswers) => {
     try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* sem armazenamento */ }
@@ -119,19 +121,20 @@ export default function BriefingPage({ params }: { params: { token: string } }) 
   };
 
   const next = () => {
-    if (question && !valid(question)) {
-      setError("Responde essa para a gente continuar. Se não souber, escreve o que você sabe hoje.");
+    const missing = screen?.questions.find((q) => !valid(q));
+    if (missing) {
+      setError(`Falta responder: ${missing.title} Se não souber, escreve o que você sabe hoje.`);
       return;
     }
     setError("");
-    setStep((current) => Math.min(current + 1, questions.length));
+    setStep((current) => Math.min(current + 1, screens.length));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const submit = async () => {
     const missing = questions.find((q) => !valid(q));
     if (missing) {
-      setStep(questions.indexOf(missing));
+      setStep(screenOf(missing.key));
       setError("Falta responder essa pergunta antes de enviar.");
       return;
     }
@@ -179,7 +182,7 @@ export default function BriefingPage({ params }: { params: { token: string } }) 
       </div>,
     );
   }
-  if (!data || !question) {
+  if (!data || !screen) {
     return shell(<div className="flex justify-center py-24"><Loader2 className="w-6 h-6 animate-spin text-neutral-400" /></div>);
   }
   if (done) {
@@ -191,7 +194,7 @@ export default function BriefingPage({ params }: { params: { token: string } }) 
           <p className="text-sm text-neutral-500 mt-2">
             Obrigada{data.prefill.name ? `, ${data.prefill.name.split(" ")[0]}` : ""}. Agora a equipe da Dua usa suas respostas para montar a direção da marca.
           </p>
-          <button onClick={() => { setDone(false); setStep(questions.length); }} className="mt-6 text-sm underline text-neutral-500">
+          <button onClick={() => { setDone(false); setStep(screens.length); }} className="mt-6 text-sm underline text-neutral-500">
             Corrigir alguma informação
           </button>
         </div>
@@ -199,13 +202,13 @@ export default function BriefingPage({ params }: { params: { token: string } }) 
     );
   }
 
-  const progress = review ? 100 : Math.round(((step + 1) / (questions.length + 1)) * 100);
+  const progress = review ? 100 : Math.round((step / (screens.length + 1)) * 100);
   const inputClass = "w-full px-4 py-3.5 bg-white border border-neutral-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-neutral-900/20 focus:border-neutral-900 placeholder:text-neutral-400";
 
   return shell(
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-8 pb-4">
       <div className="flex items-center justify-between gap-3 text-xs text-neutral-500">
-        <span>{review ? "Revisão final" : `${BLOCK_LABEL[question.block]} · pergunta ${step + 1} de ${questions.length}`}</span>
+        <span>{review ? "Revisão final · 100%" : `${BLOCK_LABEL[screen.block]} · ${screen.title} · ${progress}%`}</span>
         <span className="inline-flex items-center gap-1">
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
           {saving ? "Salvando rascunho" : savedAt ? `Rascunho salvo às ${savedAt}` : "Rascunho salva sozinho"}
@@ -234,60 +237,69 @@ export default function BriefingPage({ params }: { params: { token: string } }) 
 
       {!review ? (
         <section className="mt-8 bg-white rounded-3xl border border-neutral-200 p-5 sm:p-8">
-          <h2 className="text-2xl sm:text-3xl font-black leading-tight">{question.title}</h2>
-          {question.hint && <p className="mt-2 text-sm text-neutral-500">{question.hint}</p>}
+          <h2 className="text-2xl sm:text-3xl font-black leading-tight">{screen.title}</h2>
+          <p className="mt-2 text-sm text-neutral-500">{screen.hint}</p>
 
-          <div className="mt-6">
-            {question.kind === "text" && (
-              <input autoFocus className={inputClass} value={String(answers[question.key] ?? "")}
-                onChange={(e) => setAnswer(question.key, e.target.value)} />
-            )}
-            {question.kind === "textarea" && (
-              <textarea autoFocus rows={6} className={`${inputClass} resize-y`} value={String(answers[question.key] ?? "")}
-                onChange={(e) => setAnswer(question.key, e.target.value)} />
-            )}
-            {(question.kind === "single" || question.kind === "multi") && (
-              <div className="grid sm:grid-cols-2 gap-2">
-                {question.options?.map((option) => {
-                  const value = answers[question.key];
-                  const selected = question.kind === "single" ? value === option : Array.isArray(value) && value.some((item) => item === option);
-                  return (
-                    <button key={option} type="button"
-                      onClick={() => {
-                        if (question.kind === "single") return setAnswer(question.key, option);
-                        const current = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-                        if (selected) return setAnswer(question.key, current.filter((item) => item !== option));
-                        if (question.max && current.length >= question.max) {
-                          setError(`Escolha no máximo ${question.max} opções nessa pergunta.`);
-                          return;
-                        }
-                        const nextValue = option === "Nenhuma por enquanto" ? [option] : [...current.filter((item) => item !== "Nenhuma por enquanto"), option];
-                        setAnswer(question.key, nextValue);
-                      }}
-                      className={`text-left rounded-xl border px-4 py-3.5 font-semibold flex items-center justify-between gap-3 ${selected ? "border-neutral-950 bg-neutral-950 text-white" : "border-neutral-300 bg-white hover:border-neutral-950"}`}>
-                      <span>{option}</span>
-                      {selected && <Check className="w-4 h-4 shrink-0" style={{ color: LIME }} />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {question.kind === "brands" && (
-              <div className="space-y-3">
-                {(slots[question.key] ?? [emptySlot()]).map((slot, index) => (
-                  <BrandSlot key={index} slot={slot} autoFocus={index === 0} placeholder={`marca ${index + 1}`}
-                    onChange={(patch) => setSlot(question.key, index, patch)} />
-                ))}
-                {(slots[question.key]?.length ?? 1) < 5 && (
-                  <button type="button"
-                    onClick={() => setSlots((current) => ({ ...current, [question.key]: [...(current[question.key] ?? [emptySlot()]), emptySlot()] }))}
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold underline">
-                    <Plus className="w-4 h-4" /> Adicionar outra marca
-                  </button>
+          <div className="mt-8 space-y-8">
+            {screen.questions.map((q, questionIndex) => (
+              <div key={q.key}>
+                <h3 className="text-lg font-black leading-snug">{q.title}</h3>
+                {q.hint && <p className="mt-1 text-sm text-neutral-500">{q.hint}</p>}
+                <div className="mt-3">
+                {q.kind === "text" && (
+                  <input autoFocus={questionIndex === 0} className={inputClass} value={String(answers[q.key] ?? "")}
+                    onChange={(e) => setAnswer(q.key, e.target.value)} />
                 )}
-                <p className="text-xs text-neutral-500">Se não lembrar agora, pode continuar e a equipe revisa depois.</p>
+                {q.kind === "textarea" && (
+                  <textarea autoFocus={questionIndex === 0} rows={4} className={`${inputClass} resize-y`} value={String(answers[q.key] ?? "")}
+                    onChange={(e) => setAnswer(q.key, e.target.value)} />
+                )}
+                {(q.kind === "single" || q.kind === "multi") && (
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    {q.options?.map((option) => {
+                      const value = answers[q.key];
+                      const selected = q.kind === "single" ? value === option : Array.isArray(value) && value.some((item) => item === option);
+                      return (
+                        <button key={option} type="button"
+                          onClick={() => {
+                            if (q.kind === "single") return setAnswer(q.key, option);
+                            const current = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+                            if (selected) return setAnswer(q.key, current.filter((item) => item !== option));
+                            if (q.max && current.length >= q.max) {
+                              setError(`Escolha no máximo ${q.max} opções nessa pergunta.`);
+                              return;
+                            }
+                            const nextValue = option === "Nenhuma por enquanto" ? [option] : [...current.filter((item) => item !== "Nenhuma por enquanto"), option];
+                            setAnswer(q.key, nextValue);
+                          }}
+                          className={`text-left rounded-xl border px-4 py-3.5 font-semibold flex items-center justify-between gap-3 ${selected ? "border-neutral-950 bg-neutral-950 text-white" : "border-neutral-300 bg-white hover:border-neutral-950"}`}>
+                          <span>{option}</span>
+                          {selected && <Check className="w-4 h-4 shrink-0" style={{ color: LIME }} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {q.kind === "brands" && (
+                  <div className="space-y-3">
+                    {(slots[q.key] ?? [emptySlot()]).map((slot, index) => (
+                      <BrandSlot key={index} slot={slot} autoFocus={questionIndex === 0 && index === 0} placeholder={`marca ${index + 1}`}
+                        onChange={(patch) => setSlot(q.key, index, patch)} />
+                    ))}
+                    {(slots[q.key]?.length ?? 1) < 5 && (
+                      <button type="button"
+                        onClick={() => setSlots((current) => ({ ...current, [q.key]: [...(current[q.key] ?? [emptySlot()]), emptySlot()] }))}
+                        className="inline-flex items-center gap-1.5 text-sm font-semibold underline">
+                        <Plus className="w-4 h-4" /> Adicionar outra marca
+                      </button>
+                    )}
+                    <p className="text-xs text-neutral-500">Se não lembrar agora, pode continuar e a equipe revisa depois.</p>
+                  </div>
+                )}
               </div>
-            )}
+
+              </div>
+            ))}
           </div>
 
           {error && <p className="mt-4 text-sm text-red-700">{error}</p>}
@@ -321,7 +333,7 @@ export default function BriefingPage({ params }: { params: { token: string } }) 
                           {formatAnswer(answers[q.key]) || <span className="text-neutral-400">Sem resposta</span>}
                         </p>
                       </div>
-                      <button type="button" onClick={() => setStep(questions.indexOf(q))}
+                      <button type="button" onClick={() => setStep(screenOf(q.key))}
                         className="self-start inline-flex items-center gap-1 text-sm font-semibold underline shrink-0">
                         <Pencil className="w-3.5 h-3.5" /> Editar
                       </button>
@@ -333,7 +345,7 @@ export default function BriefingPage({ params }: { params: { token: string } }) 
           })}
           {error && <p className="mt-4 text-sm text-red-700">{error}</p>}
           <div className="mt-8 flex items-center justify-between gap-3">
-            <button type="button" onClick={() => setStep(Math.max(0, questions.length - 1))}
+            <button type="button" onClick={() => setStep(Math.max(0, screens.length - 1))}
               className="inline-flex items-center gap-2 px-4 py-3 rounded-full border border-neutral-300 font-semibold">
               <ArrowLeft className="w-4 h-4" /> Voltar
             </button>
