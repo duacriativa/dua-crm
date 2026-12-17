@@ -33,7 +33,7 @@ export default function PlanosPage() {
   useEffect(() => { load(); const t = setInterval(load, 30_000); return () => clearInterval(t); }, [load]);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60_000); return () => clearInterval(t); }, []);
 
-  const pageUrl = typeof window !== "undefined" ? `${window.location.origin}/plano-90-dias` : "/plano-90-dias";
+  const pageUrl = "https://duacriativa.com/plano-90-dias";
   const copyLink = async () => {
     await navigator.clipboard.writeText(pageUrl).catch(() => {});
     setCopied(true); setTimeout(() => setCopied(false), 2000);
@@ -58,7 +58,7 @@ export default function PlanosPage() {
             <button onClick={copyLink} className="flex items-center gap-2 px-3 py-2 text-sm font-medium border border-border rounded-xl hover:bg-muted/50">
               {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied ? "Copiado" : "Copiar link da página"}
             </button>
-            <a href="/plano-90-dias" target="_blank" rel="noreferrer" className="flex items-center gap-2 px-3 py-2 text-sm font-medium border border-border rounded-xl hover:bg-muted/50">
+            <a href="https://duacriativa.com/plano-90-dias" target="_blank" rel="noreferrer" className="flex items-center gap-2 px-3 py-2 text-sm font-medium border border-border rounded-xl hover:bg-muted/50">
               <ExternalLink className="w-4 h-4" /> Abrir
             </a>
             <button onClick={load} title="Atualizar" className="p-2 border border-border rounded-xl hover:bg-muted/50"><RefreshCw className="w-4 h-4" /></button>

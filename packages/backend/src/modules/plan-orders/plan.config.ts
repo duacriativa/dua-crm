@@ -16,8 +16,10 @@ export const planConfig = () => ({
 
 /** Caminho da página de venda no frontend (rota fixa do Next). */
 export const PLAN_PAGE_PATH = '/plano-90-dias';
-export const planPageUrl = () => `${appUrl()}${PLAN_PAGE_PATH}`;
-export const planOrderUrl = (token: string) => `${appUrl()}${PLAN_PAGE_PATH}/pedido/${token}`;
+/** Endereço público da página (domínio oficial; o app do CRM serve por trás via proxy). */
+export const planPublicUrl = () => (process.env.PLAN_PUBLIC_URL ?? 'https://duacriativa.com/plano-90-dias').replace(/\/$/, '');
+export const planPageUrl = () => planPublicUrl();
+export const planOrderUrl = (token: string) => `${planPublicUrl()}/pedido/${token}`;
 export const planPdfUrl = (token: string) => `${appUrl()}/api/v1/public/plano/pedido/${token}/pdf`;
 
 /** Tags do contato no CRM. */

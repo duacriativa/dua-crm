@@ -431,7 +431,7 @@ export function planoSteps(oferta: BotStep, lembrete: BotStep, coldStage = "Esfr
 
     { id: "quero", name: "Quero o plano", type: "send_text", text: "Boa, {{primeiro_nome}}! Fico feliz 💜" },
     { id: "pausa_quero", type: "wait", seconds: 8 },
-    { id: "link", name: "Link", type: "send_text", text: "Pra montar o seu, preciso entender um pouco da sua marca. São umas perguntinhas rápidas, e no final já sai o Pix:\nhttps://crm.duacriativa.com.br/plano-90-dias" },
+    { id: "link", name: "Link", type: "send_text", text: "Pra montar o seu, preciso entender um pouco da sua marca. São umas perguntinhas rápidas, e no final já sai o Pix:\nhttps://duacriativa.com/plano-90-dias" },
     { id: "aviso_quero", type: "notify", to: "Daniel", text: "{{primeiro_nome}} quer o Plano 90 dias. O link já foi enviado." },
     {
       id: "espera_pagamento", name: "Esperar pagamento", type: "wait_payment", timeoutSeconds: 72 * H, giveUpSeconds: 48 * H,
