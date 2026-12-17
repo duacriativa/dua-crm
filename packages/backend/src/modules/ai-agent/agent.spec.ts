@@ -215,6 +215,18 @@ describe('roteiro que qualifica', () => {
     assert.ok(sys.includes('não mande o link'));
     assert.ok(sys.includes('nunca "zap"'));
   });
+  it('quem está começando recebe a oferta do Plano 90 Dias, com o valor da agência e o link', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes('Plano de Conteúdo 90 Dias'));
+    assert.ok(sys.includes('R$297') && sys.includes('R$2.500'));
+    assert.ok(sys.includes('https://crm.duacriativa.com.br/plano-90-dias'));
+  });
+  it('conta o faturamento do negócio todo e adianta o valor do tráfego', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes('private label'));
+    assert.ok(sys.includes('R$1.800') && sys.includes('R$50 por dia'));
+    assert.ok(sys.includes('nunca ofereça desconto'));
+  });
   it('quem tinha o roteiro padrão anterior passa para o novo', () => {
     const prev = DEFAULT_CONFIG.instructions; // DEFAULT_CONFIG usa o novo
     assert.equal(currentInstructions(prev), prev);

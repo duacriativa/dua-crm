@@ -265,7 +265,7 @@ ${ask} Responda só com o texto do balão.`,
       loadKnowledgeText(this.prisma, conv.tenantId),
     ]);
     const transcript = buildTranscript(recent, config.name);
-    const profile = conv.contact.name ? `\nNome no perfil do cliente: ${conv.contact.name} (use o primeiro nome com naturalidade; se parecer nome de loja ou apelido estranho, não use).` : '';
+    const profile = conv.contact.name ? `\nNome no perfil do cliente: ${conv.contact.name} (use o primeiro nome com naturalidade; se parecer nome de loja, empresa ou apelido estranho, não use e, no primeiro contato, pergunte de leve como pode chamar a pessoa).` : '';
     const facts = contactFacts(conv.contact);
     // "digitando…" enquanto a IA pensa a resposta
     if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
