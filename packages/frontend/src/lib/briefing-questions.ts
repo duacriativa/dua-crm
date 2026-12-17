@@ -93,8 +93,10 @@ export const BRIEFING_QUESTIONS: BriefingQuestion[] = [
 ];
 
 export function servicesFromAnswers(answers: BriefingAnswers, fallback: BriefingService[]): BriefingService[] {
-  const selected = answers.servicos;
-  if (!Array.isArray(selected) || selected.length === 0) return fallback;
+  const selected = Array.isArray(answers.servicos)
+    ? answers.servicos.filter((item): item is string => typeof item === "string")
+    : [];
+  if (selected.length === 0) return fallback;
   const out: BriefingService[] = [];
   if (selected.includes("Rede social")) out.push("SOCIAL_MEDIA");
   if (selected.includes("Tráfego pago")) out.push("PAID_TRAFFIC");
@@ -108,8 +110,8 @@ export function visibleQuestions(answers: BriefingAnswers, services: BriefingSer
     if (!q.showIf) return true;
     const value = answers[q.showIf.key];
     if (q.showIf.equals) return value === q.showIf.equals;
-    if (q.showIf.includes) return Array.isArray(value) && value.includes(q.showIf.includes);
-    if (q.showIf.notIncludes) return !(Array.isArray(value) && value.includes(q.showIf.notIncludes));
+    if (q.showIf.includes) return Array.isArray(value) && value.some((item) => item === q.showIf?.includes);
+    if (q.showIf.notIncludes) return !(Array.isArray(value) && value.some((item) => item === q.showIf?.notIncludes));
     return true;
   });
 }

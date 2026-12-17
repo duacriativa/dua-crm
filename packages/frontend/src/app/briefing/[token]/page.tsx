@@ -250,7 +250,7 @@ export default function BriefingPage({ params }: { params: { token: string } }) 
               <div className="grid sm:grid-cols-2 gap-2">
                 {question.options?.map((option) => {
                   const value = answers[question.key];
-                  const selected = question.kind === "single" ? value === option : Array.isArray(value) && value.includes(option);
+                  const selected = question.kind === "single" ? value === option : Array.isArray(value) && value.some((item) => item === option);
                   return (
                     <button key={option} type="button"
                       onClick={() => {

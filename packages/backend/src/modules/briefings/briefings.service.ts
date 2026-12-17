@@ -51,7 +51,7 @@ export function cleanAnswers(input: unknown): Record<string, unknown> {
       const text = value.trim().slice(0, 5000);
       if (text) out[key] = text;
     } else if (Array.isArray(value)) {
-      const items = value.slice(0, 30).flatMap((item) => {
+      const items = value.slice(0, 30).flatMap((item): (string | { handle: string; confirmed: boolean })[] => {
         if (typeof item === 'string') {
           const text = item.trim().slice(0, 160);
           return text ? [text] : [];
