@@ -200,7 +200,9 @@ function PlanoPage() {
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-full border border-neutral-200 bg-white/90 py-2 pl-3 pr-2 shadow-lg backdrop-blur sm:pl-4">
           <div className="flex min-w-0 items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`${IMG}/logo-dua-preta.png`} alt="Dua Criativa" className="h-7 w-auto shrink-0 object-contain sm:h-8" />
+            <a href="https://duacriativa.com" aria-label="Dua Criativa, página principal" className="shrink-0">
+              <img src={`${IMG}/logo-dua-preta.png`} alt="Dua Criativa" className="h-7 w-auto object-contain sm:h-8" />
+            </a>
             <span className="hidden truncate text-sm text-neutral-500 md:block">
               Plano de Conteúdo 90 Dias para marcas de moda
             </span>
@@ -615,7 +617,9 @@ function PlanoPage() {
 
       <footer className="px-4 pb-10 text-center text-sm text-neutral-500">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={`${IMG}/logo-dua-preta.png`} alt="Dua Criativa" loading="lazy" className="mx-auto mb-3 h-6 w-auto object-contain opacity-80" />
+        <a href="https://duacriativa.com" aria-label="Dua Criativa, página principal">
+          <img src={`${IMG}/logo-dua-preta.png`} alt="Dua Criativa" loading="lazy" className="mx-auto mb-3 h-6 w-auto object-contain opacity-80" />
+        </a>
         Marketing para marcas de moda · Fortaleza
       </footer>
 
