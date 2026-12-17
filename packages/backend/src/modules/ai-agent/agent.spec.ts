@@ -270,3 +270,54 @@ describe('primeiro contato', () => {
     assert.ok(NEW_DEFAULT.includes('dê as boas-vindas à Dua'));
   });
 });
+
+// ── Agenda na conversa ──────────────────────────────────────────────────────
+import { bookingPrompt, extractBooking, pickAiSlots, slotLabel } from './agent-booking';
+
+describe('agenda na conversa', () => {
+  const TZ = 'America/Sao_Paulo';
+  // 18/12 (sexta) e 19/12 (sábado), horários de Brasília (UTC-3)
+  const days = {
+    '2026-12-18': ['2026-12-18T12:00:00.000Z', '2026-12-18T13:00:00.000Z', '2026-12-18T17:00:00.000Z', '2026-12-18T18:00:00.000Z'],
+    '2026-12-19': ['2026-12-19T12:30:00.000Z', '2026-12-19T19:00:00.000Z'],
+    '2026-12-22': ['2026-12-22T13:00:00.000Z'],
+  };
+
+  it('escreve o horário como gente: dia da semana, data e hora', () => {
+    assert.equal(slotLabel('2026-12-18T13:00:00.000Z', TZ), 'sexta, 18/12, às 10h');
+    assert.equal(slotLabel('2026-12-19T12:30:00.000Z', TZ), 'sábado, 19/12, às 9h30');
+  });
+
+  it('oferece manhã e tarde dos 2 primeiros dias livres', () => {
+    const s = pickAiSlots(days, TZ);
+    assert.deepEqual(s.map((x) => x.startAt), [
+      '2026-12-18T12:00:00.000Z', '2026-12-18T17:00:00.000Z', '2026-12-19T12:30:00.000Z', '2026-12-19T19:00:00.000Z',
+    ]);
+    assert.deepEqual(s.map((x) => x.id), ['H1', 'H2', 'H3', 'H4']);
+  });
+
+  it('completa com outros dias quando falta horário', () => {
+    const s = pickAiSlots({ '2026-12-18': ['2026-12-18T12:00:00.000Z'], '2026-12-22': ['2026-12-22T13:00:00.000Z', '2026-12-22T18:00:00.000Z'] }, TZ);
+    assert.equal(s.length, 3);
+    assert.deepEqual(pickAiSlots({}, TZ), []);
+  });
+
+  it('lê a marcação com e sem e-mail e tira ela do texto', () => {
+    const a = extractBooking('[MARCAR:H2 Ana@Loja.com.br] fechado, Ana! quinta às 14h então =)');
+    assert.equal(a.slotId, 'H2');
+    assert.equal(a.email, 'ana@loja.com.br');
+    assert.equal(a.text, 'fechado, Ana! quinta às 14h então =)');
+    const b = extractBooking('[marcar: h1]\n\nprontinho!');
+    assert.equal(b.slotId, 'H1');
+    assert.equal(b.email, null);
+    assert.equal(extractBooking('qual horário fica melhor?').slotId, null);
+  });
+
+  it('o prompt traz os horários e, com reunião marcada, não oferece nada', () => {
+    const p = bookingPrompt({ slots: pickAiSlots(days, TZ), bookingUrl: 'https://x/agendar/especialista' });
+    assert.ok(p.includes('H1: sexta, 18/12, às 9h') && p.includes('[MARCAR:H1'));
+    const q = bookingPrompt({ slots: [], bookingUrl: 'https://x', scheduledLabel: 'qui., 18/12 às 10:00' });
+    assert.ok(q.includes('já tem reunião marcada') && !q.includes('H1'));
+    assert.equal(bookingPrompt({ slots: [], bookingUrl: 'https://x' }), '');
+  });
+});

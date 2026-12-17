@@ -284,15 +284,26 @@ export class SchedulingService {
     const end = new Date(start.getTime() + page.durationMin * 60_000);
     const contact = await this.upsertContact(page.tenantId, name, phone, email, instagram);
 
+    const meeting = await this.insertMeeting(page, contact.id, start, end, { name, email, phone, notes }, 'link');
+    const withGoogle = await this.afterBooking(page, meeting, contact.id, 'link');
+    return { meeting: this.meetingView({ ...withGoogle, bookingPage: page }), manageToken: meeting.manageToken };
+  }
+
+  /** Grava a reunião conferindo conflito (trava por página: duas pessoas no mesmo horário → só uma grava). */
+  private async insertMeeting(
+    page: BookingPage, contactId: string, start: Date, end: Date,
+    d: { name: string; email: string | null; phone: string | null; notes: string | null }, origin: 'link' | 'ia',
+  ) {
     const already = await this.prisma.meeting.findFirst({
-      where: { tenantId: page.tenantId, contactId: contact.id, bookingPageId: page.id, status: 'SCHEDULED', startAt: { gt: new Date() } },
+      where: { tenantId: page.tenantId, contactId, bookingPageId: page.id, status: 'SCHEDULED', startAt: { gt: new Date() } },
     });
     if (already) {
-      throw new ConflictException(`Você já tem uma reunião marcada para ${formatWhen(already.startAt, page.timezone)}. Para mudar o horário, use o link do convite que enviamos por e-mail.`);
+      throw new ConflictException(origin === 'link'
+        ? `Você já tem uma reunião marcada para ${formatWhen(already.startAt, page.timezone)}. Para mudar o horário, use o link do convite que enviamos por e-mail.`
+        : `O contato já tem reunião marcada para ${formatWhen(already.startAt, page.timezone)}.`);
     }
-
-    // Trava por página: duas pessoas no mesmo horário ao mesmo tempo → só uma grava
-    const meeting = await this.prisma.$transaction(async (tx) => {
+    const { name, email, phone, notes } = d;
+    return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${page.id}))`;
       const clash = await tx.meeting.findFirst({
         where: {
@@ -304,29 +315,76 @@ export class SchedulingService {
       if (clash) throw new ConflictException('Esse horário acabou de ser ocupado. Escolha outro.');
       return tx.meeting.create({
         data: {
-          tenantId: page.tenantId, bookingPageId: page.id, contactId: contact.id, title: page.title,
+          tenantId: page.tenantId, bookingPageId: page.id, contactId, title: page.title,
           startAt: start, endAt: end, name, email, phone, notes, manageToken: crypto.randomBytes(24).toString('base64url'),
         },
       });
     });
+  }
 
+  /** Google (Meet), nota no contato, funil, aviso para a equipe e evento das automações (confirmação e lembretes). */
+  private async afterBooking(page: BookingPage, meeting: Meeting, contactId: string, origin: 'link' | 'ia') {
     const withGoogle = await this.syncCreate(page, meeting);
-    const when = formatWhen(start, page.timezone);
+    const when = formatWhen(meeting.startAt, page.timezone);
+    const how = origin === 'ia' ? 'pela IA na conversa do WhatsApp' : 'pelo link';
     await this.prisma.activity.create({
       data: {
-        tenantId: page.tenantId, contactId: contact.id, type: 'NOTE', authorName: 'Agendamento',
-        content: `📅 Reunião agendada pelo link: ${when} (${page.title})${withGoogle.meetLink ? `\nMeet: ${withGoogle.meetLink}` : ''}${notes ? `\nObservações: ${notes}` : ''}`,
+        tenantId: page.tenantId, contactId, type: 'NOTE', authorName: 'Agendamento',
+        content: `📅 Reunião agendada ${how}: ${when} (${page.title})${withGoogle.meetLink ? `\nMeet: ${withGoogle.meetLink}` : ''}${meeting.notes ? `\nObservações: ${meeting.notes}` : ''}`,
       },
     }).catch(() => {});
-    await this.funnel.advanceTo(page.tenantId, contact.id, 'Reunião agendada', 'Origem: Agendamento de reunião');
+    await this.funnel.advanceTo(page.tenantId, contactId, 'Reunião agendada', origin === 'ia' ? 'Origem: IA marcou na conversa' : 'Origem: Agendamento de reunião');
     this.notify.send(page.tenantId, 'meeting', {
-      title: 'Nova reunião agendada',
-      body: `${name} — ${when}${withGoogle.meetLink ? '' : ' (sem Meet: confira o Google)'}`,
+      title: origin === 'ia' ? 'IA marcou uma reunião' : 'Nova reunião agendada',
+      body: `${meeting.name} — ${when}${withGoogle.meetLink ? '' : ' (sem Meet: confira o Google)'}`,
       url: '/dashboard/agenda',
       tag: `meeting-${meeting.id}`,
     });
-    this.events.emit(MEETING_EVENTS.scheduled, { tenantId: page.tenantId, meetingId: meeting.id, contactId: contact.id, startAt: start });
-    return { meeting: this.meetingView({ ...withGoogle, bookingPage: page }), manageToken: meeting.manageToken };
+    this.events.emit(MEETING_EVENTS.scheduled, { tenantId: page.tenantId, meetingId: meeting.id, contactId, startAt: meeting.startAt });
+    return withGoogle;
+  }
+
+  // ── IA na conversa ──────────────────────────────────────────────────────────
+
+  /** Página usada pela IA: a primeira ativa do tenant. */
+  private async aiPage(tenantId: string) {
+    return (await this.listPages(tenantId)).find((p) => p.active) ?? null;
+  }
+
+  /** Horários livres (próximos 14 dias) e reunião já marcada do contato, para a IA oferecer na conversa. */
+  async agendaForAi(tenantId: string, contactId: string) {
+    const page = await this.aiPage(tenantId);
+    if (!page) return null;
+    const upcoming = await this.prisma.meeting.findFirst({
+      where: { tenantId, contactId, status: 'SCHEDULED', startAt: { gt: new Date() } },
+      orderBy: { startAt: 'asc' },
+      select: { startAt: true },
+    });
+    const { timezone, days } = await this.slots(page, undefined, undefined);
+    const firstTwoWeeks = Object.fromEntries(Object.entries(days).sort().slice(0, 14));
+    return {
+      timezone, days: firstTwoWeeks,
+      bookingUrl: `${appUrl()}/agendar/${page.slug}`,
+      scheduled: upcoming ? formatWhen(upcoming.startAt, timezone) : null,
+    };
+  }
+
+  /** A IA marca o horário que o cliente escolheu na conversa (confere de novo se está livre). */
+  async bookForAi(tenantId: string, contactId: string, startAt: string, email?: string | null) {
+    const page = await this.aiPage(tenantId);
+    if (!page) throw new BadRequestException('Sem página de agendamento ativa.');
+    const contact = await this.prisma.contact.findFirst({ where: { id: contactId, tenantId } });
+    if (!contact) throw new NotFoundException('Contato não encontrado.');
+    const start = await this.checkFree(page, startAt);
+    const end = new Date(start.getTime() + page.durationMin * 60_000);
+    const mail = email && EMAIL_RE.test(email) ? email.toLowerCase() : null;
+    if (mail && !contact.email) await this.prisma.contact.update({ where: { id: contact.id }, data: { email: mail } }).catch(() => {});
+    const notes = contact.instagramHandle ? `Instagram: @${contact.instagramHandle.replace(/^@/, '')}` : null;
+    const meeting = await this.insertMeeting(page, contact.id, start, end, {
+      name: contact.name || contact.phone || 'Cliente', email: mail ?? contact.email ?? null, phone: contact.phone, notes,
+    }, 'ia');
+    await this.afterBooking(page, meeting, contact.id, 'ia');
+    return { startAt: meeting.startAt, when: formatWhen(meeting.startAt, page.timezone) };
   }
 
   /** Cria o evento com Meet no Google. Se falhar, a reunião fica no CRM e o time é avisado. */

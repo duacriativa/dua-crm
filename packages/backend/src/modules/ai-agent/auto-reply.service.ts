@@ -10,6 +10,8 @@ import {
 } from './agent-context';
 import { callAgent, recordUsage } from './agent-llm';
 import { recordGap } from './gaps';
+import { SchedulingService } from '../scheduling/scheduling.service';
+import { AiSlot, bookingPrompt, extractBooking, pickAiSlots } from './agent-booking';
 
 /** Espera o cliente terminar de mandar (várias mensagens seguidas viram uma resposta só). */
 const DEBOUNCE_MS = 8_000;
@@ -40,6 +42,7 @@ export class AiAutoReplyService implements OnModuleInit, OnModuleDestroy {
     private readonly cloud: WhatsAppCloudService,
     private readonly instagram: InstagramService,
     private readonly notify: NotifyService,
+    private readonly scheduling: SchedulingService,
   ) {}
 
   onModuleInit() {
@@ -270,20 +273,53 @@ ${ask} Responda só com o texto do balão.`,
     // "digitando…" enquanto a IA pensa a resposta
     if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
     const previousAi = recent.filter((m) => m.direction === 'OUTBOUND' && isAiSender(m.senderName)).map((m) => m.content || '');
+    // Horários livres do Daniel: a IA oferece na conversa em vez de mandar o link da agenda
+    let slots: AiSlot[] = [];
+    let agenda = '';
+    const loadAgenda = async () => {
+      try {
+        const a = await this.scheduling.agendaForAi(conv.tenantId, conv.contactId);
+        slots = a && !a.scheduled ? pickAiSlots(a.days, a.timezone) : [];
+        agenda = a ? bookingPrompt({ slots, bookingUrl: a.bookingUrl, scheduledLabel: a.scheduled }) : '';
+      } catch (err: any) {
+        this.logger.warn(`Conversa ${conversationId}: agenda indisponível para a IA (${err.message})`);
+        slots = []; agenda = '';
+      }
+    };
+    await loadAgenda();
     const ask = async (extra = '') => {
       const { text, usage } = await callAgent({
         model: config.model,
         system: buildAgentSystem(config, knowledge, { chat: true }),
-        prompt: `Conversa até agora:${profile}${facts}\n${transcript}\n\nEscreva a próxima resposta de ${config.name}.${extra} Responda só com o texto dos balões.`,
+        prompt: `Conversa até agora:${profile}${facts}\n${transcript}${agenda}\n\nEscreva a próxima resposta de ${config.name}.${extra} Responda só com o texto dos balões.`,
       });
       await recordUsage(this.prisma, conv.tenantId, 'reply', usage);
-      const parsed = parseAgentReply(text);
-      return { ...parsed, bubbles: dropRepeats(parsed.bubbles, previousAi) };
+      const booking = extractBooking(text);
+      const parsed = parseAgentReply(booking.text);
+      return { ...parsed, bubbles: dropRepeats(parsed.bubbles, previousAi), booking };
     };
-    let { bubbles, handoff, unknown } = await ask();
+    let { bubbles, handoff, unknown, booking } = await ask();
     // Saiu só repetição do que ela já mandou: tenta mais uma vez, avisando
     if (!bubbles.length && !handoff) {
-      ({ bubbles, handoff, unknown } = await ask(' Atenção: não repita nada que você já mandou e não cumprimente de novo; responda ao que o cliente acabou de dizer e siga o roteiro.'));
+      ({ bubbles, handoff, unknown, booking } = await ask(' Atenção: não repita nada que você já mandou e não cumprimente de novo; responda ao que o cliente acabou de dizer e siga o roteiro.'));
+    }
+    // O cliente escolheu um horário: marca antes de confirmar, para a confirmação ser verdade
+    if (booking.slotId) {
+      const slot = slots.find((x) => x.id === booking.slotId);
+      let booked = false;
+      if (slot) {
+        try {
+          await this.scheduling.bookForAi(conv.tenantId, conv.contactId, slot.startAt, booking.email);
+          booked = true;
+          this.logger.log(`Conversa ${conversationId}: IA marcou reunião para ${slot.label}`);
+        } catch (err: any) {
+          this.logger.warn(`Conversa ${conversationId}: não deu para marcar ${slot.label} (${err.message})`);
+        }
+      }
+      if (!booked) {
+        await loadAgenda();
+        ({ bubbles, handoff, unknown } = await ask(' Atenção: o horário que o cliente escolheu não está mais livre. Avise de leve, sem marcar nada, e ofereça outros 2 horários da agenda.'));
+      }
     }
     if (!bubbles.length && !handoff) {
       this.logger.warn(`Conversa ${conversationId}: a IA só repetiu mensagens; nada enviado`);
