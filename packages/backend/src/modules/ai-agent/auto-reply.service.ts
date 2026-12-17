@@ -5,7 +5,7 @@ import { WhatsAppCloudService } from '../whatsapp-cloud/whatsapp-cloud.service';
 import { InstagramService } from '../instagram/instagram.service';
 import { NotifyService } from '../notifications/notify.service';
 import {
-  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, contactFacts, dropRepeats, buildTranscript, followUpDue, followUpHourOk, isAiSender,
+  AI_FOLLOWUP_SENDER, AI_SENDER, aiAskedSince, buildAgentSystem, contactFacts, dropRepeats, buildTranscript, followUpDue, followUpHourOk, isAiSender,
   loadAgentConfig, loadKnowledgeText, parseAgentReply, typingDelayMs,
 } from './agent-context';
 import { callAgent, recordUsage } from './agent-llm';
@@ -69,11 +69,18 @@ export class AiAutoReplyService implements OnModuleInit, OnModuleDestroy {
           this.prisma.message.findFirst({ where: { conversationId: row.conversationId, direction: 'INBOUND' }, orderBy: { sentAt: 'desc' }, select: { sentAt: true } }),
         ]);
         if (!last) continue;
-        const nudges = lastIn
-          ? await this.prisma.message.count({ where: { conversationId: row.conversationId, senderName: AI_FOLLOWUP_SENDER, sentAt: { gt: lastIn.sentAt } } })
-          : 0;
+        if (!lastIn || last.direction !== 'OUTBOUND' || !isAiSender(last.senderName)) continue;
+        const [nudges, aiMsgs, conv] = await Promise.all([
+          this.prisma.message.count({ where: { conversationId: row.conversationId, senderName: AI_FOLLOWUP_SENDER, sentAt: { gt: lastIn.sentAt } } }),
+          this.prisma.message.findMany({ where: { conversationId: row.conversationId, senderName: AI_SENDER, sentAt: { gt: lastIn.sentAt } }, select: { content: true } }),
+          this.prisma.conversation.findUnique({ where: { id: row.conversationId }, select: { contactId: true } }),
+        ]);
+        const hasMeeting = !!conv && (await this.prisma.meeting.count({
+          where: { tenantId: row.tenantId, contactId: conv.contactId, status: 'SCHEDULED', startAt: { gt: new Date(now) } },
+        })) > 0;
         const due = followUpDue({
-          now, cfg, nudges,
+          now, cfg, nudges, hasMeeting,
+          aiAsked: aiAskedSince(aiMsgs.map((m) => m.content)),
           lastIsAi: last.direction === 'OUTBOUND' && isAiSender(last.senderName),
           lastAt: last.sentAt.getTime(),
           lastInboundAt: lastIn ? lastIn.sentAt.getTime() : null,
