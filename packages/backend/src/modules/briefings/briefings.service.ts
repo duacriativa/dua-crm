@@ -24,7 +24,17 @@ const ANSWER_KEYS = new Set([
 ]);
 
 const newToken = () => crypto.randomBytes(24).toString('base64url');
-export const briefingUrl = (token: string) => `${appUrl()}/briefing/${token}`;
+/**
+ * No ambiente de PR da Railway, PUBLIC_APP_URL vem herdado de produção.
+ * O link público precisa apontar para o frontend do mesmo PR, senão o
+ * cliente cai em produção, onde a rota ainda não existe.
+ */
+export function briefingBaseUrl(): string {
+  const env = (process.env.RAILWAY_ENVIRONMENT_NAME || process.env.RAILWAY_ENVIRONMENT || '').trim().toLowerCase();
+  if (/^[a-z0-9-]+-pr-\d+$/.test(env)) return `https://dua-crm-${env}.up.railway.app`;
+  return appUrl();
+}
+export const briefingUrl = (token: string) => `${briefingBaseUrl()}/briefing/${token}`;
 
 export function cleanServices(input: unknown): BriefingServiceType[] {
   const raw = Array.isArray(input) ? input : [];
