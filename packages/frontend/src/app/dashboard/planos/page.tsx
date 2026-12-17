@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, Copy, ExternalLink, Loader2, RefreshCw, Timer } from "lucide-react";
+import { AlertTriangle, Check, Copy, ExternalLink, Loader2, RefreshCw, Tag, Timer } from "lucide-react";
 import api from "@/lib/api";
 import { PLAN_STATUS, StatusBadge, dueLabel, errMsg, fmtDateTime } from "@/components/plans/plan-status";
 
@@ -39,6 +39,30 @@ export default function PlanosPage() {
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   };
 
+  // Link de oferta: preço menor com prazo, assinado no backend
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [offerPrice, setOfferPrice] = useState("147");
+  const [offerHours, setOfferHours] = useState("24");
+  const [offerBusy, setOfferBusy] = useState(false);
+  const [offerError, setOfferError] = useState("");
+  const [offerLink, setOfferLink] = useState<{ url: string; price: number; fullPrice: number; expiresAt: string } | null>(null);
+  const [offerCopied, setOfferCopied] = useState(false);
+  const createOffer = async () => {
+    setOfferBusy(true); setOfferError(""); setOfferLink(null);
+    try {
+      const { data } = await api.post("/plan-orders/offer", {
+        price: Number(offerPrice.replace(",", ".")), hours: Number(offerHours),
+      });
+      setOfferLink(data);
+      await navigator.clipboard.writeText(data.url).catch(() => {});
+      setOfferCopied(true); setTimeout(() => setOfferCopied(false), 2000);
+    } catch (e) {
+      setOfferError(errMsg(e));
+    } finally {
+      setOfferBusy(false);
+    }
+  };
+
   const open = (r: Row) => ["PAID", "IN_PRODUCTION", "IN_REVIEW"].includes(r.status);
   const shown = (rows ?? []).filter((r) => (filter === "open" ? open(r) : !filter || r.status === filter));
   // A entregar: atrasados primeiro, depois o prazo mais curto
@@ -58,12 +82,52 @@ export default function PlanosPage() {
             <button onClick={copyLink} className="flex items-center gap-2 px-3 py-2 text-sm font-medium border border-border rounded-xl hover:bg-muted/50">
               {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied ? "Copiado" : "Copiar link da página"}
             </button>
+            <button onClick={() => setOfferOpen((v) => !v)} className={`flex items-center gap-2 px-3 py-2 text-sm font-medium border rounded-xl hover:bg-muted/50 ${offerOpen ? "border-primary text-primary" : "border-border"}`}>
+              <Tag className="w-4 h-4" /> Link de oferta
+            </button>
             <a href="https://duacriativa.com/plano-90-dias" target="_blank" rel="noreferrer" className="flex items-center gap-2 px-3 py-2 text-sm font-medium border border-border rounded-xl hover:bg-muted/50">
               <ExternalLink className="w-4 h-4" /> Abrir
             </a>
             <button onClick={load} title="Atualizar" className="p-2 border border-border rounded-xl hover:bg-muted/50"><RefreshCw className="w-4 h-4" /></button>
           </div>
         </div>
+        {offerOpen && (
+          <div className="mt-4 rounded-xl border border-border bg-muted/30 p-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-xs font-semibold text-muted-foreground">
+                Preço da oferta (R$)
+                <input value={offerPrice} onChange={(e) => setOfferPrice(e.target.value)} inputMode="decimal"
+                  className="mt-1 block w-28 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" />
+              </label>
+              <label className="text-xs font-semibold text-muted-foreground">
+                Vale por (horas)
+                <input value={offerHours} onChange={(e) => setOfferHours(e.target.value)} inputMode="numeric"
+                  className="mt-1 block w-24 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" />
+              </label>
+              <button onClick={createOffer} disabled={offerBusy}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl bg-primary text-primary-foreground disabled:opacity-60">
+                {offerBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Tag className="w-4 h-4" />} Gerar e copiar
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">O prazo começa a contar agora. Quem abrir o link vê o preço riscado e a contagem regressiva; depois do prazo, a página volta ao preço cheio.</p>
+            {offerError && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{offerError}</p>}
+            {offerLink && (
+              <div className="mt-3 flex flex-col gap-1.5 text-sm">
+                <div className="flex items-center gap-2">
+                  <input readOnly value={offerLink.url} onFocus={(e) => e.currentTarget.select()}
+                    className="flex-1 min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground" />
+                  <button onClick={() => { navigator.clipboard.writeText(offerLink.url).catch(() => {}); setOfferCopied(true); setTimeout(() => setOfferCopied(false), 2000); }}
+                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-border rounded-lg hover:bg-muted/50">
+                    {offerCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {offerCopied ? "Copiado" : "Copiar"}
+                  </button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  R$ {offerLink.price} em vez de R$ {offerLink.fullPrice} · vale até {fmtDateTime(offerLink.expiresAt)}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex gap-1.5 mt-4 overflow-x-auto pb-1">
           {FILTERS.map((f) => (
             <button key={f.key} onClick={() => setFilter(f.key)}

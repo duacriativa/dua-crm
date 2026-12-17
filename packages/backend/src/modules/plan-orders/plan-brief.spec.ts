@@ -102,3 +102,35 @@ test('reconhece perfil não encontrado em qualquer idioma, sem confundir com fal
   assert.equal(isProfileNotFoundError({ message: 'Application does not have permission for this action', code: 10 }), false);
   assert.equal(isProfileNotFoundError(undefined), false);
 });
+
+// ── Link de oferta ──────────────────────────────────────────────────────────
+import { OFFER_GRACE_MS, offerActive, readOffer, signOffer } from './plan-offer';
+
+test('link de oferta: lê o preço e a validade que foram assinados', () => {
+  process.env.PLAN_OFFER_SECRET = 'segredo-teste';
+  const expiresAt = new Date(Date.now() + 24 * 3600_000);
+  const o = readOffer(signOffer({ price: 147, expiresAt }));
+  assert.equal(o?.price, 147);
+  assert.equal(o?.expiresAt.getTime(), expiresAt.getTime());
+  assert.ok(o && offerActive(o));
+});
+
+test('link de oferta: preço trocado no link ou lixo não vale', () => {
+  process.env.PLAN_OFFER_SECRET = 'segredo-teste';
+  const token = signOffer({ price: 147, expiresAt: new Date(Date.now() + 3600_000) });
+  const [, sig] = token.split('.');
+  const forged = Buffer.from(JSON.stringify({ p: 1, e: Date.now() + 3600_000 })).toString('base64url');
+  assert.equal(readOffer(`${forged}.${sig}`), null);
+  assert.equal(readOffer('abc'), null);
+  assert.equal(readOffer(undefined), null);
+  process.env.PLAN_OFFER_SECRET = 'outro-segredo';
+  assert.equal(readOffer(token), null);
+});
+
+test('link de oferta: vencido só vale dentro da tolerância', () => {
+  process.env.PLAN_OFFER_SECRET = 'segredo-teste';
+  const o = readOffer(signOffer({ price: 147, expiresAt: new Date(Date.now() - 3600_000) }))!;
+  assert.equal(offerActive(o), false);
+  assert.equal(offerActive(o, Date.now(), OFFER_GRACE_MS), true);
+  assert.equal(offerActive(o, Date.now() + OFFER_GRACE_MS, OFFER_GRACE_MS), false);
+});

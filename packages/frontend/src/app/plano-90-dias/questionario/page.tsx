@@ -223,7 +223,9 @@ function Preview({ a, pct, productName, hours }: { a: Answers; pct: number; prod
 
 function Questionario() {
   const router = useRouter();
-  const diagnosisToken = useSearchParams().get("d") ?? "";
+  const params = useSearchParams();
+  const diagnosisToken = params.get("d") ?? "";
+  const offerToken = params.get("oferta") ?? "";
   const [info, setInfo] = useState<Info | null>(null);
   const [failed, setFailed] = useState(false);
   const [a, setA] = useState<Answers>(INITIAL);
@@ -243,7 +245,11 @@ function Questionario() {
     if (hash && !draft) window.location.hash = "";
     else setStepId(hash || null);
     setReady(true);
-    fetch(`/api/v1/public/plano${diagnosisToken ? `?d=${encodeURIComponent(diagnosisToken)}` : ""}`)
+    const query = new URLSearchParams({
+      ...(diagnosisToken ? { d: diagnosisToken } : {}),
+      ...(offerToken ? { oferta: offerToken } : {}),
+    }).toString();
+    fetch(`/api/v1/public/plano${query ? `?${query}` : ""}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((i: Info) => {
         setInfo(i);
@@ -258,7 +264,7 @@ function Questionario() {
         }
       })
       .catch(() => setFailed(true));
-  }, [diagnosisToken]);
+  }, [diagnosisToken, offerToken]);
 
   useEffect(() => {
     if (!ready) return;
@@ -297,6 +303,7 @@ function Questionario() {
           ...rest, cpfCnpj,
           inspiradoras: brands(inspiradoras), concorrentes: brands(concorrentes),
           diagnosisToken: diagnosisToken || undefined,
+          offer: offerToken || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));

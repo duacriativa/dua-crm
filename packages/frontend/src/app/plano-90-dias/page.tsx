@@ -9,10 +9,18 @@ import {
   Timer, Users, X, Zap,
 } from "lucide-react";
 
+interface Offer {
+  price: number;
+  fullPrice: number;
+  expiresAt: string;
+  active: boolean;
+}
+
 interface Info {
   productName: string;
   price: number;
   deliveryHours: number;
+  offer?: Offer | null;
 }
 
 const LIME = "#B5FB3D";
@@ -152,22 +160,46 @@ function Phone({ src, alt, badge, className = "", badgeClassName = "" }: { src: 
   );
 }
 
+/** Tempo que falta até o fim da oferta, atualizado a cada segundo. */
+function useCountdown(until?: string) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!until) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [until]);
+  if (!until) return null;
+  const ms = new Date(until).getTime() - now;
+  if (ms <= 0) return "";
+  const h = Math.floor(ms / 3600_000);
+  const m = Math.floor((ms % 3600_000) / 60_000);
+  const sec = Math.floor((ms % 60_000) / 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h >= 48 ? `${Math.floor(h / 24)} dias` : `${pad(h)}h ${pad(m)}min ${pad(sec)}s`;
+}
+
 function PlanoPage() {
-  const diagnosisToken = useSearchParams().get("d") ?? "";
+  const params = useSearchParams();
+  const diagnosisToken = params.get("d") ?? "";
+  const offerToken = params.get("oferta") ?? "";
   const [info, setInfo] = useState<Info>(FALLBACK);
   const [withPlan, setWithPlan] = useState(true);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [showBar, setShowBar] = useState(false);
-  const formUrl = `/plano-90-dias/questionario${diagnosisToken ? `?d=${encodeURIComponent(diagnosisToken)}` : ""}`;
+  const query = new URLSearchParams({
+    ...(diagnosisToken ? { d: diagnosisToken } : {}),
+    ...(offerToken ? { oferta: offerToken } : {}),
+  }).toString();
+  const formUrl = `/plano-90-dias/questionario${query ? `?${query}` : ""}`;
 
   useEffect(() => {
-    fetch("/api/v1/public/plano")
+    fetch(`/api/v1/public/plano${offerToken ? `?oferta=${encodeURIComponent(offerToken)}` : ""}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((i: Info) => {
         if (i && typeof i.price === "number" && i.price > 0) setInfo({ ...FALLBACK, ...i });
       })
       .catch(() => undefined);
-  }, []);
+  }, [offerToken]);
 
   useEffect(() => {
     const onScroll = () => setShowBar(window.scrollY > 640);
@@ -176,9 +208,14 @@ function PlanoPage() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const price = brl(info.price);
-  const perDay = brl2(info.price / 90);
-  const piece = brl(Math.ceil(info.price / 2));
+  const offer = info.offer ?? null;
+  const left = useCountdown(offer?.active ? offer.expiresAt : undefined);
+  const onOffer = !!offer?.active && left !== "";
+  const price = brl(onOffer ? offer!.price : offer ? offer.fullPrice : info.price);
+  const fullPrice = offer ? brl(offer.fullPrice) : "";
+  const priceValue = onOffer ? offer!.price : offer ? offer.fullPrice : info.price;
+  const perDay = brl2(priceValue / 90);
+  const piece = brl(Math.ceil(priceValue / 2));
 
   const cta = (label: string, dark = true) => (
     <Link
@@ -225,6 +262,24 @@ function PlanoPage() {
           <p className="inline-flex items-center gap-1.5 rounded-full bg-neutral-950 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-white">
             <Zap className="h-3.5 w-3.5" style={{ color: LIME }} /> Entrega em até {info.deliveryHours}h no seu WhatsApp
           </p>
+          {offer && (
+            <div
+              className={`mx-auto mt-5 flex max-w-xl flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl px-4 py-3 text-sm font-semibold ${
+                onOffer ? "text-neutral-950" : "bg-neutral-200 text-neutral-600"
+              }`}
+              style={onOffer ? { background: LIME } : undefined}
+              role="status"
+            >
+              {onOffer ? (
+                <>
+                  <span>Oferta especial: de <s className="opacity-60">{fullPrice}</s> por <strong>{price}</strong></span>
+                  <span className="inline-flex items-center gap-1 tabular-nums"><Timer className="h-4 w-4" /> termina em {left}</span>
+                </>
+              ) : (
+                <span>Essa oferta terminou. O plano segue disponível por {price}.</span>
+              )}
+            </div>
+          )}
           <h1 className="mx-auto mt-6 max-w-3xl text-4xl font-black leading-[1.05] tracking-tight sm:text-6xl">
             90 dias de conteúdo da sua marca, prontos para executar.
           </h1>
@@ -552,7 +607,9 @@ function PlanoPage() {
           </div>
           <aside className="flex flex-col rounded-[2rem] bg-neutral-950 p-8 text-white sm:p-12">
             <p className="text-sm text-white/60">{info.productName}</p>
+            {onOffer && <p className="mt-2 text-lg text-white/50 line-through">{fullPrice}</p>}
             <p className="mt-2 text-6xl font-black tracking-tight" style={{ color: LIME }}>{price}</p>
+            {onOffer && <p className="mt-1 text-sm font-semibold tabular-nums" style={{ color: LIME }}>Oferta termina em {left}</p>}
             <p className="mt-1 text-white/60">pagamento único no Pix, sem mensalidade</p>
             <ul className="mt-8 flex-1 space-y-3 text-sm text-white/85">
               {[
@@ -631,7 +688,10 @@ function PlanoPage() {
       >
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-lg font-black leading-none">{price}</p>
+            <p className="text-lg font-black leading-none">
+              {onOffer && <s className="mr-1.5 text-sm font-medium text-neutral-400">{fullPrice}</s>}
+              {price}
+            </p>
             <p className="mt-1 text-xs text-neutral-500">Pix único · até {info.deliveryHours}h</p>
           </div>
           <Link href={formUrl} className="inline-flex items-center gap-2 rounded-full bg-neutral-950 px-6 py-3.5 font-bold text-white">
