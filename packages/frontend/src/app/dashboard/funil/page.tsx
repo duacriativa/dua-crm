@@ -122,6 +122,33 @@ export default function FunilPage() {
   const [cardMenuId, setCardMenuId] = useState<string | null>(null);
   const cardMenuRef = useRef<HTMLDivElement>(null);
 
+  // Arrastar o quadro para os lados segurando o botão esquerdo num espaço vazio
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [panning, setPanning] = useState(false);
+  const onBoardMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const board = boardRef.current;
+    if (e.button !== 0 || !board) return;
+    // Cards, cabeçalhos de etapa e controles continuam com o comportamento deles
+    if ((e.target as HTMLElement).closest('[draggable="true"], button, input, textarea, select, a, label, [role="menu"]')) return;
+    const startX = e.clientX;
+    const startLeft = board.scrollLeft;
+    let moved = false;
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - startX;
+      if (!moved && Math.abs(dx) < 4) return;
+      if (!moved) { moved = true; setPanning(true); }
+      ev.preventDefault();
+      board.scrollLeft = startLeft - dx;
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      setPanning(false);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
   // Lead detail panel
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [fullContact, setFullContact] = useState<Contact | null>(null);
@@ -580,7 +607,12 @@ export default function FunilPage() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-x-auto overflow-y-hidden" style={{ WebkitOverflowScrolling: "touch" } as React.CSSProperties}>
+      <div
+        ref={boardRef}
+        onMouseDown={onBoardMouseDown}
+        className={`flex-1 overflow-x-auto overflow-y-hidden ${panning ? "cursor-grabbing select-none" : "cursor-grab"}`}
+        style={{ WebkitOverflowScrolling: "touch" } as React.CSSProperties}
+      >
         <div className="flex gap-3 p-4 h-full items-stretch" style={{ minWidth: `${(activePipeline.stages.length + 1) * 240 + 32}px` }}>
           {activePipeline.stages.map((stage) => {
             const stageValue = sumValue(stage.leads);
