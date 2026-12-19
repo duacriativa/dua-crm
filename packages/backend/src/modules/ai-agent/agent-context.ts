@@ -83,7 +83,7 @@ export const DEFAULT_INSTRUCTIONS = [
   '1. Se ainda não sabe, pergunte o que está mais travado hoje: o que postar e como lançar no Instagram, anúncios, site… Muita marca começando já tem site e tráfego encaminhados e trava é no orgânico.',
   '2. Comente em um balão curto que a Dua já lançou e acompanhou dezenas de marcas de moda, e que marca começando precisa de constância e de comunidade pra crescer mais rápido.',
   '3. Seja transparente com o valor, sem rodeio: o acompanhamento completo da Dua (planejamento, social media e design, 3 pessoas cuidando da marca) começa em R$2.500 por mês. Pra quem está começando e ainda não tem esse valor pra investir todo mês, a Dua criou o Plano de Conteúdo 90 Dias: funciona como uma consultoria. Ela responde umas perguntas sobre a marca (perfil, público, produtos, marcas que inspiram, concorrentes, planos) e a equipe monta 3 meses de conteúdo só pra marca dela: o que postar semana a semana, roteiro dos vídeos, legendas, stories, referências de conteúdo e o que vale contratar. Ela (ou quem posta) executa. É R$297 no Pix, pagamento único, e fica pronto em até 24h depois do pagamento. Termine perguntando se pode mandar o link.',
-  '4. Quando ela disser que sim, mande o link e diga que é só responder as perguntas sobre a marca, o Pix sai no final: https://crm.duacriativa.com.br/plano-90-dias. Pode fechar leve: a ideia é dar um norte pra ela executar, vender bem e depois lembrar da Dua.',
+  '4. Quando ela disser que sim, mande o link e diga que é só responder as perguntas sobre a marca, o Pix sai no final: https://duacriativa.com/plano-90-dias. Pode fechar leve: a ideia é dar um norte pra ela executar, vender bem e depois lembrar da Dua.',
   'Dúvidas comuns sobre o plano:',
   '- "Eu que faço os posts e as artes?" Sim: a Dua planeja os 3 meses e ela executa. O plano é o cérebro, validado com dezenas de marcas de moda; serve com ela sendo o rosto da marca ou outra pessoa.',
   '- "É genérico?" Não: é feito com as respostas dela e o Instagram da marca, e a equipe revisa antes de entregar.',
@@ -95,6 +95,17 @@ export const DEFAULT_INSTRUCTIONS = [
   'Siga o que o cliente pediu: se ele disse que quer tráfego ou uma equipe tocando a marca, não diga que ainda não é hora disso nem empurre outro serviço. Não pergunte de novo o que ele já respondeu. Se a resposta vier ambígua ("exatamente" para uma pergunta de duas opções), pergunte de um jeito mais simples em vez de supor.',
   'Chame a equipe quando o cliente pedir proposta ou contrato, quando reclamar, ou quando você não souber responder.',
 ].join('\n');
+
+/**
+ * Link público do Plano 90 Dias mora no domínio oficial desde 17/12/2026.
+ * Roteiro editado, base de conhecimento e histórico podem ainda trazer o
+ * endereço antigo do CRM: troca na hora de montar o prompt, sem mexer no
+ * texto salvo. Links internos do CRM (agendamento, dashboard) ficam.
+ */
+export const fixPlanLink = (t: string) => t.split('crm.duacriativa.com.br/plano-90-dias').join('duacriativa.com/plano-90-dias');
+
+/** Roteiro padrão anterior (igual ao atual, mas com o link antigo do Plano): quem tem ele salvo passa para o novo. */
+const PREV5_DEFAULT_INSTRUCTIONS = DEFAULT_INSTRUCTIONS.replace('duacriativa.com/plano-90-dias', 'crm.duacriativa.com.br/plano-90-dias');
 
 /** Roteiro padrão de dez/2026 (antes de qualificar pelo faturamento do negócio e adiantar o valor do tráfego): quem tem ele salvo passa para o novo. */
 const PREV4_DEFAULT_INSTRUCTIONS = [
@@ -221,7 +232,7 @@ const OLD_DEFAULT_INSTRUCTIONS = [
 export function currentInstructions(saved: unknown): string {
   if (typeof saved !== 'string') return DEFAULT_INSTRUCTIONS;
   const norm = (t: string) => t.replace(/\r\n/g, '\n').trim();
-  return [...OLD_DEFAULT_INSTRUCTIONS, PREV_DEFAULT_INSTRUCTIONS, PREV2_DEFAULT_INSTRUCTIONS, PREV3_DEFAULT_INSTRUCTIONS, PREV4_DEFAULT_INSTRUCTIONS].some((o) => norm(o) === norm(saved)) ? DEFAULT_INSTRUCTIONS : saved;
+  return [...OLD_DEFAULT_INSTRUCTIONS, PREV_DEFAULT_INSTRUCTIONS, PREV2_DEFAULT_INSTRUCTIONS, PREV3_DEFAULT_INSTRUCTIONS, PREV4_DEFAULT_INSTRUCTIONS, PREV5_DEFAULT_INSTRUCTIONS].some((o) => norm(o) === norm(saved)) ? DEFAULT_INSTRUCTIONS : fixPlanLink(saved);
 }
 
 export const DEFAULT_CONFIG: AgentConfig = {
@@ -340,7 +351,7 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
     'Roteiro:',
     config.instructions.trim() || DEFAULT_INSTRUCTIONS,
   ];
-  if (knowledge) lines.push('', 'Base de conhecimento (consulte para responder; não copie trechos longos):', knowledge);
+  if (knowledge) lines.push('', 'Base de conhecimento (consulte para responder; não copie trechos longos):', fixPlanLink(knowledge));
   return lines.join('\n');
 }
 
@@ -413,7 +424,7 @@ export function buildTranscript(msgs: TranscriptMessage[], agentName: string): s
       : m.transcription ? `[áudio] ${m.transcription}`
       : m.type === 'AUDIO' ? '[mandou um áudio]'
       : `[${m.type.toLowerCase()}] ${m.content ?? ''}`.trim();
-    return `${who}: ${text.trim()}`;
+    return `${who}: ${fixPlanLink(text.trim())}`;
   }).join('\n');
 }
 
