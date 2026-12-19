@@ -131,6 +131,16 @@ describe('tom da equipe', () => {
   it('roteiro editado pela equipe fica como está', () => {
     assert.equal(currentInstructions('meu roteiro'), 'meu roteiro');
   });
+  it('roteiro editado com o link antigo do Plano passa a mandar o link oficial', () => {
+    const edited = 'meu roteiro: mande https://crm.duacriativa.com.br/plano-90-dias e agende em https://crm.duacriativa.com.br/agendar/especialista';
+    assert.equal(currentInstructions(edited), 'meu roteiro: mande https://duacriativa.com/plano-90-dias e agende em https://crm.duacriativa.com.br/agendar/especialista');
+  });
+  it('base de conhecimento e histórico com o link antigo também são corrigidos no prompt', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, 'Plano: https://crm.duacriativa.com.br/plano-90-dias', { chat: true });
+    assert.ok(!sys.includes('crm.duacriativa.com.br/plano-90-dias'));
+    const tr = buildTranscript([{ direction: 'OUTBOUND', type: 'TEXT', content: 'te mando: https://crm.duacriativa.com.br/plano-90-dias', senderName: 'IA' }], 'Duda');
+    assert.ok(tr.includes('https://duacriativa.com/plano-90-dias'));
+  });
 });
 
 import { followUpDue, followUpHourOk, DEFAULT_FOLLOW_UP } from './agent-context';
@@ -219,7 +229,8 @@ describe('roteiro que qualifica', () => {
     const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
     assert.ok(sys.includes('Plano de Conteúdo 90 Dias'));
     assert.ok(sys.includes('R$297') && sys.includes('R$2.500'));
-    assert.ok(sys.includes('https://crm.duacriativa.com.br/plano-90-dias'));
+    assert.ok(sys.includes('https://duacriativa.com/plano-90-dias'));
+    assert.ok(!sys.includes('crm.duacriativa.com.br/plano-90-dias'));
   });
   it('conta o faturamento do negócio todo e adianta o valor do tráfego', () => {
     const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
