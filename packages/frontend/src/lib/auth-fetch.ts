@@ -5,6 +5,21 @@
  */
 let refreshing: Promise<string | null> | null = null;
 
+/**
+ * Marcador de presença da sessão para o middleware redirecionar /dashboard
+ * sem sessão para /login no servidor. Não carrega token nem dado pessoal.
+ */
+export function markSessionCookie() {
+  if (typeof document === "undefined") return;
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `dua_session=1; Path=/; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax${secure}`;
+}
+
+export function clearSessionCookie() {
+  if (typeof document === "undefined") return;
+  document.cookie = "dua_session=; Path=/; Max-Age=0; SameSite=Lax";
+}
+
 export function refreshAccessToken(): Promise<string | null> {
   if (!refreshing) {
     refreshing = (async () => {
@@ -21,6 +36,7 @@ export function refreshAccessToken(): Promise<string | null> {
         if (!data?.accessToken) return null;
         localStorage.setItem("access_token", data.accessToken);
         if (data.refreshToken) localStorage.setItem("refresh_token", data.refreshToken);
+        markSessionCookie();
         return data.accessToken as string;
       } catch {
         return null;
@@ -33,6 +49,7 @@ export function refreshAccessToken(): Promise<string | null> {
 export function endSession() {
   localStorage.removeItem("access_token");
   localStorage.removeItem("refresh_token");
+  clearSessionCookie();
   if (typeof window !== "undefined" && window.location.pathname !== "/login") window.location.href = "/login";
 }
 

@@ -1,11 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import axios from "axios";
+import { markSessionCookie } from "@/lib/auth-fetch";
 
 const API_URL = "";
+
+/** Destino pós-login: só caminho interno do painel, nunca URL externa. */
+function nextPath(): string {
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && (next === "/dashboard" || next.startsWith("/dashboard/"))
+    ? next
+    : "/dashboard";
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,6 +24,15 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // Sessão já salva no navegador (ex.: middleware mandou para cá porque o
+  // cookie marcador ainda não existia): regrava o marcador e volta ao painel.
+  useEffect(() => {
+    if (localStorage.getItem("access_token")) {
+      markSessionCookie();
+      router.replace(nextPath());
+    }
+  }, [router]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -23,7 +41,8 @@ export default function LoginPage() {
       const { data } = await axios.post(`${API_URL}/api/v1/auth/login`, { email, password });
       localStorage.setItem("access_token", data.accessToken);
       localStorage.setItem("refresh_token", data.refreshToken);
-      router.push("/dashboard");
+      markSessionCookie();
+      router.push(nextPath());
     } catch (err: any) {
       const data = err?.response?.data;
       const msg =
