@@ -140,12 +140,13 @@ interface QueueNotice {
 type InconsistencyKind =
   | "CONTRACT_WITHOUT_CLIENT" | "ACTIVE_CLIENT_WITHOUT_CONTRACT"
   | "INACTIVE_WITH_OPEN_CHARGE" | "INACTIVE_PAID_IN_MONTH" | "DUE_DAY_MISMATCH" | "RENEWAL_SOON" | "ADJUSTMENT_SOON"
-  | "ACTIVE_WITHOUT_CHARGE" | "INVALID_PHONE" | "ASAAS_CHARGE_WITHOUT_CONTRACT";
+  | "ACTIVE_WITHOUT_CHARGE" | "INVALID_PHONE" | "ASAAS_CHARGE_WITHOUT_CONTRACT" | "CONTRACT_MISSING_DATES";
 interface QueueInconsistency {
   kind: InconsistencyKind | string; label?: string | null; detail?: string | null;
 }
 interface ClientGroup {
-  key: string; clientName: string; contactName?: string | null;
+  key: string; clientName: string; contactName?: string | null; contactId?: string | null;
+  linkCandidates?: { contactId: string; name: string; reason: string }[];
   inconsistencies?: QueueInconsistency[];
   phone?: string | null; email?: string | null; active: boolean;
   inactiveAt?: string | null; inactiveReason?: string | null;
@@ -154,7 +155,9 @@ interface ClientGroup {
   notices: QueueNotice[]; lastNotice?: QueueNotice | null; lastNoticeAt?: string | null;
   nextAction?: { kind: string; label: string; dueAt?: string | null; noticeId?: string | null } | null;
   urgency?: string | number | null;
-  totals: { contracted: number; billed: number; received: number; open: number; overdue: number; upcoming: number };
+  totals: { contracted: number; billed: number; received: number; open: number; overdue: number; upcoming: number;
+    openMonth?: number; overdueMonth?: number; upcomingMonth?: number; openOld?: number;
+    monthDue?: string | null; oldDue?: string | null };
 }
 interface QueueData {
   month: string; generatedAt?: string; mode: string; autoSend: boolean;
@@ -163,7 +166,7 @@ interface QueueData {
     receivedCash: number; receivedOther: number; openOverdue: number; openUpcoming: number;
     unlaunchedCount: number; unlaunchedValue: number;
     inactiveOpenCount: number; inactiveOpenValue: number;
-    inconsistencyCount?: number | null;
+    inconsistencyCount?: number | null; inconsistencyClientCount?: number | null;
   };
   sections: {
     actionToday: string[]; inconsistencies: string[]; thisWeek: string[]; unlaunched: string[]; missing: string[];
@@ -237,6 +240,11 @@ const INCONSISTENCY_FALLBACK: Record<string, { label: string; detail: string; ne
     label: "Vencimento diferente do dia combinado",
     detail: "A cobrança em aberto vence em dia diferente do combinado no contrato. Fevereiro cai no último dia do mês e o mês seguinte retoma o dia combinado.",
     next: "Ajustar o vencimento no Asaas ou corrigir o dia combinado no contrato",
+  },
+  CONTRACT_MISSING_DATES: {
+    label: "Renovação/reajuste sem data",
+    detail: "Contrato ativo sem data de renovação ou de reajuste anual gravada.",
+    next: "Completar em Prazo e reajuste com a data real de início",
   },
   ASAAS_CHARGE_WITHOUT_CONTRACT: {
     label: "Cobrança do Asaas sem contrato",
@@ -452,7 +460,7 @@ function DashboardTab({ hideValues }: { hideValues: boolean }) {
 
 type StatusScope = "active" | "inactive" | "all";
 type SectionKey = keyof QueueData["sections"];
-type ModalKind = "send" | "pauseNotice" | "pauseClient" | "cash" | "inactive" | "reactivate" | "launch" | "dueDay" | "terms";
+type ModalKind = "send" | "pauseNotice" | "pauseClient" | "cash" | "inactive" | "reactivate" | "launch" | "dueDay" | "terms" | "linkContact";
 interface ModalState { kind: ModalKind; client: ClientGroup; notice?: QueueNotice; contract?: QueueContract }
 
 const SECTIONS: { key: SectionKey; label: string; desc: string; head: string; badge: string }[] = [
@@ -466,17 +474,36 @@ const SECTIONS: { key: SectionKey; label: string; desc: string; head: string; ba
   { key: "paid", label: "Pagos no mês", desc: "Para conferência, sem ocupar a fila principal.", head: "bg-green-50 border-green-100", badge: "bg-green-100 text-green-700" },
 ];
 
+const URGENCY_ORDER: Record<string, number> = {
+  REPLIED: 0, HUMAN: 1, OVERDUE: 2, TODAY: 3, MISSING: 4, UNLAUNCHED: 5,
+  WEEK: 6, PAUSED: 7, OK: 8, PAID: 9, INACTIVE_EXCEPTION: 10, INACTIVE: 11,
+};
 function urgencyRank(c: ClientGroup) {
   if (typeof c.urgency === "number") return -c.urgency;
-  const u = up(typeof c.urgency === "string" ? c.urgency : "");
-  if (u.includes("CRIT") || u.includes("URGENT")) return 0;
-  if (u.includes("HIGH") || u.includes("ALTA")) return 1;
-  if (u.includes("LOW") || u.includes("BAIXA")) return 3;
-  return 2;
+  return URGENCY_ORDER[up(typeof c.urgency === "string" ? c.urgency : "")] ?? 8;
 }
 function earliestOpenDue(c: ClientGroup) {
   const dues = (c.entries ?? []).filter(isOpenEntry).map((e) => e.dueDate).filter(Boolean).sort();
   return dues[0] ?? null;
+}
+// Vencimento do mês manda no cabeçalho e na ordenação; resíduo antigo vai à parte.
+function monthDueOf(c: ClientGroup, month: string) {
+  if (c.totals.monthDue !== undefined) return c.totals.monthDue;
+  const dues = (c.entries ?? []).filter((e) => isOpenEntry(e) && e.dueDate?.startsWith(month)).map((e) => e.dueDate).sort();
+  return dues[0] ?? null;
+}
+function oldDueOf(c: ClientGroup, month: string) {
+  if (c.totals.oldDue !== undefined) return c.totals.oldDue;
+  const dues = (c.entries ?? []).filter((e) => isOpenEntry(e) && e.dueDate < `${month}-01`).map((e) => e.dueDate).sort();
+  return dues[0] ?? null;
+}
+function openMonthOf(c: ClientGroup, month: string) {
+  if (c.totals.openMonth !== undefined) return c.totals.openMonth;
+  return (c.entries ?? []).filter((e) => isOpenEntry(e) && e.dueDate?.startsWith(month)).reduce((sum, e) => sum + e.value, 0);
+}
+function openOldOf(c: ClientGroup, month: string) {
+  if (c.totals.openOld !== undefined) return c.totals.openOld;
+  return (c.entries ?? []).filter((e) => isOpenEntry(e) && e.dueDate < `${month}-01`).reduce((sum, e) => sum + e.value, 0);
 }
 function conversationHref(c: ClientGroup) {
   const phone = c.phone || c.contracts?.find((x) => x.phone)?.phone || "";
@@ -507,6 +534,7 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
   const [valueField, setValueField] = useState("");
   const [termsForm, setTermsForm] = useState({ startsAt: "", termMonths: "6", autoRenew: true, renewalAt: "", nextAdjustmentAt: "", adjustmentIndex: "IPCA", adjustmentFloorPercent: "", lastAdjustmentAt: "", listValue: "" });
   const [contractField, setContractField] = useState("");
+  const [contactField, setContactField] = useState("");
   const [entryField, setEntryField] = useState("");
 
   const load = useCallback(async (m: string, s: StatusScope) => {
@@ -596,6 +624,11 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
     if (m.kind === "dueDay") {
       setValueField(m.contract?.dueDay ? String(m.contract.dueDay) : "");
     }
+    if (m.kind === "linkContact") {
+      const orphan = m.client.contracts.find((ct) => ct.active && !ct.contactId);
+      setContractField(m.contract?.id ?? orphan?.id ?? "");
+      setContactField(m.client.linkCandidates?.[0]?.contactId ?? m.client.contactId ?? "");
+    }
     if (m.kind === "launch") {
       const withEntry = new Set(m.client.entries.map((e) => e.contractId));
       const target = m.contract ?? m.client.contracts.find((ct) => ct.active && !withEntry.has(ct.id)) ?? m.client.contracts[0];
@@ -666,6 +699,11 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
           listValue: termsForm.listValue.trim() === "" ? null : parseFloat(termsForm.listValue.replace(",", ".")),
         });
         setFeedback({ type: "ok", msg: `Prazo e reajuste de ${client.clientName} salvos. Nenhum valor foi alterado no Asaas.` });
+      } else if (kind === "linkContact") {
+        if (!contractField) throw new Error("Escolha o contrato sem cadastro.");
+        if (!contactField) throw new Error("Escolha o cadastro para vincular.");
+        await api.patch(`/contracts/${contractField}`, { contactId: contactField });
+        setFeedback({ type: "ok", msg: `Contrato de ${client.clientName} vinculado ao cadastro escolhido. Nada foi enviado e nenhum valor mudou.` });
       } else if (kind === "launch") {
         if (!contractField) throw new Error("Escolha o contrato da cobrança.");
         if (!value || value <= 0) throw new Error("Informe o valor da cobrança.");
@@ -725,13 +763,16 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
     const arr = [...list];
     if (sort === "name") arr.sort((a, b) => a.clientName.localeCompare(b.clientName, "pt-BR"));
     else if (sort === "value") arr.sort((a, b) => (b.totals.open || b.totals.contracted) - (a.totals.open || a.totals.contracted));
-    else if (sort === "due") arr.sort((a, b) => (earliestOpenDue(a) ?? "9999").localeCompare(earliestOpenDue(b) ?? "9999"));
+    else if (sort === "due") arr.sort((a, b) =>
+      (monthDueOf(a, month) ?? "9999").localeCompare(monthDueOf(b, month) ?? "9999") ||
+      (oldDueOf(a, month) ?? "9999").localeCompare(oldDueOf(b, month) ?? "9999"));
     else arr.sort((a, b) =>
       urgencyRank(a) - urgencyRank(b) ||
-      (a.nextAction?.dueAt ?? earliestOpenDue(a) ?? "9999").localeCompare(b.nextAction?.dueAt ?? earliestOpenDue(b) ?? "9999") ||
-      (b.totals.overdue ?? 0) - (a.totals.overdue ?? 0));
+      (monthDueOf(a, month) ?? a.nextAction?.dueAt ?? "9999").localeCompare(monthDueOf(b, month) ?? b.nextAction?.dueAt ?? "9999") ||
+      (b.totals.overdueMonth ?? 0) - (a.totals.overdueMonth ?? 0) ||
+      openOldOf(b, month) - openOldOf(a, month));
     return arr;
-  }, [sort]);
+  }, [sort, month]);
 
   if (loading && !data) return <div className="flex items-center justify-center h-64"><LoaderOne /></div>;
   if (error && !data) return (
@@ -746,9 +787,9 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
   const inAnySection = new Set(SECTIONS.flatMap(({ key }) => data.sections[key] ?? []));
   const leftover = sortClients(data.clients.filter((c) => !inAnySection.has(c.key) && matches(c)));
   const cards = data.cards;
-  const inconsistencyClientCount = (data.sections.inconsistencies ?? []).filter((k) => byKey.has(k)).length;
-  const inconsistencyCount = cards.inconsistencyCount
-    ?? data.clients.reduce((s, c) => s + inconsistenciesOf(c).length, 0);
+  // Cabeçalho conta só as flags visíveis na lista carregada, deduplicadas.
+  const inconsistencyClientCount = data.clients.filter((c) => inconsistenciesOf(c).length > 0).length;
+  const inconsistencyCount = data.clients.reduce((s, c) => s + inconsistenciesOf(c).length, 0);
   const btn = "flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground/80 border border-border rounded-lg px-3 py-1.5 transition-colors disabled:opacity-50";
   const inputCls = "px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/40";
   const toggleExpanded = (key: string) =>
@@ -756,7 +797,10 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
 
   const renderClient = (c: ClientGroup) => {
     const isOpen = expanded.has(c.key);
-    const due = earliestOpenDue(c);
+    const due = monthDueOf(c, month);
+    const oldDue = oldDueOf(c, month);
+    const openMonth = openMonthOf(c, month);
+    const openOld = openOldOf(c, month);
     const paused = !!c.billingPaused || c.contracts.some((ct) => ct.billingPaused);
     const phone = c.phone || c.contracts.find((x) => x.phone)?.phone;
     const unlinked = c.contracts.some((ct) => ct.active && !ct.linked);
@@ -810,7 +854,8 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                 {[c.contactName, serviceText].filter(Boolean).join(" · ") || "sem contato informado"}
               </span>
               <span className="block text-xs text-muted-foreground">
-                {due ? <>vence {fmtDue(due)}</> : c.active ? "sem cobrança em aberto" : "fora da régua"}
+                {due ? <>vence {fmtDue(due)} neste mês</> : openOld > 0 ? "sem cobrança em aberto neste mês" : c.active ? "sem cobrança em aberto" : "fora da régua"}
+                {openOld > 0 && <> · <span className="text-red-600 font-medium">vencido antigo {money(openOld, hideValues)}{oldDue ? ` desde ${fmtDue(oldDue)}` : ""}</span></>}
                 {last ? <> · último aviso: {stageLabel(last.stage).toLowerCase()}, {(NOTICE_STATUS[up(last.status)] ?? last.status).toLowerCase()}{last.sentAt ? ` em ${fmtDateTime(last.sentAt)}` : ""}</> : c.active ? " · nenhum aviso ainda" : ""}
               </span>
               {inconsistencies.map((i, idx) => inconsistencyDetail(i) && (
@@ -840,12 +885,15 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
           </button>
 
           <div className="text-right shrink-0">
-            <p className={`text-sm font-semibold ${(c.totals.overdue ?? 0) > 0 ? "text-red-600" : "text-foreground"}`}>
-              {money(c.totals.open > 0 ? c.totals.open : c.totals.contracted, hideValues)}
+            <p className={`text-sm font-semibold ${(c.totals.overdueMonth ?? 0) > 0 ? "text-red-600" : "text-foreground"}`}>
+              {money(openMonth > 0 ? openMonth : c.totals.contracted, hideValues)}
             </p>
             <p className="text-[11px] text-muted-foreground">
-              {c.totals.open > 0 ? "em aberto" : c.totals.received > 0 ? `${money(c.totals.received, hideValues)} recebido` : "contratado"}
+              {openMonth > 0 ? "em aberto no mês" : c.totals.received > 0 ? `${money(c.totals.received, hideValues)} recebido` : "contratado"}
             </p>
+            {openOld > 0 && (
+              <p className="text-[11px] font-medium text-red-600">+ {money(openOld, hideValues)} vencido antigo</p>
+            )}
           </div>
 
           {canChargeOrRegua && nextNotice && canApprove(nextNotice) && (
@@ -897,6 +945,11 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
               {unlinked && (
                 <button onClick={() => setShowLinks(true)} className={`${smallBtn} border-orange-300 text-orange-700 hover:bg-orange-50`}>
                   <Link2 className="w-3.5 h-3.5" />Vincular Asaas
+                </button>
+              )}
+              {(hasInconsistency(c, "CONTRACT_WITHOUT_CLIENT") || hasInconsistency(c, "ACTIVE_CLIENT_WITHOUT_CONTRACT")) && (
+                <button onClick={() => openModal({ kind: "linkContact", client: c })} className={`${smallBtn} border-rose-300 text-rose-700 hover:bg-rose-50`}>
+                  <Link2 className="w-3.5 h-3.5" />Vincular contrato ao cadastro
                 </button>
               )}
               {c.active && hasActiveContract && (
@@ -1061,7 +1114,7 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
   const modalTitle: Record<ModalKind, string> = {
     send: "Enviar aviso aprovado", pauseNotice: "Pausar aviso", pauseClient: "Pausar régua",
     cash: "Baixa em dinheiro", inactive: "Marcar como inativo", reactivate: "Reativar cliente",
-    launch: "Lançar cobrança", dueDay: "Dia de vencimento", terms: "Prazo, renovação e reajuste",
+    launch: "Lançar cobrança", dueDay: "Dia de vencimento", terms: "Prazo, renovação e reajuste", linkContact: "Vincular contrato ao cadastro",
   };
 
   return (
@@ -1467,6 +1520,33 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                   </div>
                 </>
               )}
+              {modal.kind === "linkContact" && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Vínculo assistido: confira o par antes de confirmar. Nada é vinculado automaticamente,
+                    nenhum valor muda e nenhuma mensagem é enviada.
+                    {modal.client.linkCandidates?.length ? <> Sugestão por nome parecido: <strong className="text-foreground">{modal.client.linkCandidates[0].name}</strong> ({modal.client.linkCandidates[0].reason}).</> : null}
+                  </p>
+                  <div>
+                    <label htmlFor="fin-link-contract" className="text-xs text-muted-foreground block mb-1">Contrato sem cadastro</label>
+                    <select id="fin-link-contract" value={contractField} onChange={(e) => setContractField(e.target.value)} className={`${inputCls} w-full`}>
+                      <option value="">Escolha o contrato</option>
+                      {data.clients.flatMap((cl) => cl.contracts.filter((ct) => ct.active && !ct.contactId).map((ct) => (
+                        <option key={ct.id} value={ct.id}>{cl.clientName} · {ct.serviceLabel || ct.serviceType} · {fmt(ct.monthlyValue)}/mês</option>
+                      )))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="fin-link-contact" className="text-xs text-muted-foreground block mb-1">Cadastro ativo sem contrato</label>
+                    <select id="fin-link-contact" value={contactField} onChange={(e) => setContactField(e.target.value)} className={`${inputCls} w-full`}>
+                      <option value="">Escolha o cadastro</option>
+                      {data.clients.filter((cl) => cl.contactId && cl.active && !cl.contracts.some((ct) => ct.active)).map((cl) => (
+                        <option key={cl.contactId} value={cl.contactId ?? ""}>{cl.clientName}{cl.contactName ? ` · ${cl.contactName}` : ""}</option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
               {modalError && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{modalError}</div>
               )}
@@ -1486,7 +1566,7 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                   modal.kind === "reactivate" ? "Reativar" :
                   modal.kind === "launch" ? "Lançar" :
                   modal.kind === "dueDay" ? "Salvar dia" :
-                  modal.kind === "terms" ? "Salvar prazo" : "Pausar"}
+                  modal.kind === "terms" ? "Salvar prazo" : modal.kind === "linkContact" ? "Confirmar vínculo" : "Pausar"}
               </button>
             </div>
           </div>

@@ -309,7 +309,7 @@ test('fila: cards reconciliados, seções e inativo fora do contratado', () => {
   assert.equal(queue.cards.inactiveOpenCount, 1);
   assert.equal(queue.cards.inactiveOpenValue, 1500);
 
-  assert.deepEqual(queue.sections.actionToday, ['asaas:cus-lojaDois']);
+  assert.deepEqual(queue.sections.actionToday.sort(), ['asaas:cus-lojaDois', 'name:sem vinculo']); // vencido sem vínculo também é ação de hoje
   assert.deepEqual(queue.sections.unlaunched, ['asaas:cus-semlanc']);
   assert.ok(queue.sections.missing.includes('name:sem vinculo'));
   assert.deepEqual(queue.sections.inactiveExceptions, ['asaas:cus-loja-exemplo']);
@@ -392,11 +392,11 @@ test('fila: inconsistências de cadastro, contrato e cobrança (nomes fictícios
   const kindsOf = (key: string) =>
     queue.clients.find((c) => c.key === key)?.inconsistencies.map((i) => i.kind) ?? null;
 
-  assert.deepEqual(kindsOf('asaas:cus-orfa'), ['CONTRACT_WITHOUT_CLIENT']);
+  assert.deepEqual(kindsOf('asaas:cus-orfa'), ['CONTRACT_WITHOUT_CLIENT', 'CONTRACT_MISSING_DATES']);
   assert.deepEqual(kindsOf('asaas:cus-encerrou'), ['INACTIVE_PAID_IN_MONTH']);
   assert.deepEqual(kindsOf('asaas:cus-inativa-paga'), ['INACTIVE_PAID_IN_MONTH']);
-  assert.deepEqual(kindsOf('asaas:cus-sem-cobranca'), ['ACTIVE_WITHOUT_CHARGE']);
-  assert.deepEqual(kindsOf('asaas:cus-so-anterior'), ['ACTIVE_WITHOUT_CHARGE']);
+  assert.deepEqual(kindsOf('asaas:cus-sem-cobranca'), ['ACTIVE_WITHOUT_CHARGE', 'CONTRACT_MISSING_DATES']);
+  assert.deepEqual(kindsOf('asaas:cus-so-anterior'), ['ACTIVE_WITHOUT_CHARGE', 'CONTRACT_MISSING_DATES']);
   assert.ok(kindsOf('asaas:cus-fone')?.includes('INVALID_PHONE'));
   assert.deepEqual(kindsOf('contact:ct-nova'), ['ACTIVE_CLIENT_WITHOUT_CONTRACT']);
   assert.deepEqual(kindsOf('contact:ct-cadastro'), ['ACTIVE_CLIENT_WITHOUT_CONTRACT']);
@@ -435,4 +435,90 @@ test('fila: inconsistências de cadastro, contrato e cobrança (nomes fictícios
   assert.ok(queue.sections.inconsistencies.includes('name:novo contato exemplo'));
   assert.ok(queue.cards.inconsistencyCount >= queue.sections.inconsistencies.length); // total de inconsistências, não de clientes
   assert.ok(queue.cards.inconsistencyCount >= 9);
+});
+
+test('fila: vencido ativo sempre em ação hoje, mesmo sem a régua alcançar', () => {
+  const contracts = [
+    // Vencida, vinculada, mas telefone do contrato inválido e válido só no cadastro
+    contract({ id: 'c-flora', clientName: 'Flora Exemplo', asaasCustomerId: 'cus-flora', contactPhone: null, clientPhone: '123', monthlyValue: 2562.2 }),
+    // Vencida sem vínculo Asaas
+    contract({ id: 'c-semv', clientName: 'Sem Vínculo Exemplo', asaasCustomerId: null, contactId: null, contactName: null, contactPhone: null, monthlyValue: 2500 }),
+    // Vencida pausada de propósito: fora da ação de hoje
+    contract({ id: 'c-paus', clientName: 'Pausada Exemplo', asaasCustomerId: 'cus-paus', billingPaused: true, monthlyValue: 900 }),
+  ];
+  const entries = [
+    entry({ id: 'e-flora-1', contractId: 'c-flora', asaasCustomerId: 'cus-flora', value: 800, clientName: 'Flora Exemplo' }),
+    entry({ id: 'e-flora-2', contractId: 'c-flora', asaasCustomerId: 'cus-flora', value: 1762.2, clientName: 'Flora Exemplo' }),
+    entry({ id: 'e-semv', contractId: 'c-semv', asaasPaymentId: null, asaasCustomerId: null, invoiceUrl: null, value: 2500, clientName: 'Sem Vínculo Exemplo' }),
+    entry({ id: 'e-paus', contractId: 'c-paus', asaasCustomerId: 'cus-paus', value: 900, clientName: 'Pausada Exemplo' }),
+    // Sinal vencido de cadastro ativo ainda sem contrato
+    entry({ id: 'e-sinal', contractId: null, asaasPaymentId: 'pay-sinal', asaasCustomerId: 'cus-sinal', value: 704, dueDate: '2026-12-18', clientName: 'Marca Nova Exemplo' }),
+  ];
+  const profiles = [
+    { id: 'p-flora', contactId: 'ct-flora', clientStatus: 'ACTIVE', name: 'Contato Flora', brand: 'Flora Exemplo', legalName: null, email: null, phone: '85977776666' },
+    { id: 'p-sinal', contactId: 'ct-sinal', clientStatus: 'ACTIVE', name: 'Responsável Sinal', brand: 'Marca Nova Exemplo', legalName: null, email: null, phone: '85966665555' },
+  ];
+  const queue = buildQueue({
+    month: '2026-12', today: '2026-12-21', now: new Date('2026-12-21T15:00:00Z'),
+    statusFilter: 'active', contracts, entries, notices: [], profiles,
+  });
+  assert.ok(queue.sections.actionToday.includes('asaas:cus-flora'));
+  assert.ok(queue.sections.actionToday.includes('name:sem vinculo exemplo'));
+  assert.ok(queue.sections.actionToday.includes(queue.clients.find((c) => c.contactId === 'ct-sinal')!.key));
+  assert.ok(!queue.sections.actionToday.includes('asaas:cus-paus'));
+  const flora = queue.clients.find((c) => c.key === 'asaas:cus-flora')!;
+  assert.equal(flora.totals.overdue, 2562.2);
+  assert.ok(flora.nextAction, 'vencida nunca fica sem ação sugerida');
+  const semv = queue.clients.find((c) => c.key === 'name:sem vinculo exemplo')!;
+  assert.equal(semv.urgency, 'OVERDUE');
+  assert.match(semv.nextAction!.label, /vencida/);
+});
+
+test('fila: resíduo antigo separado do mês, sem lançamento por contrato, sem data e contagem visível', () => {
+  const contracts = [
+    // Dezembro a vencer + resíduo de maio: cabeçalho usa dezembro
+    contract({ id: 'c-bruna', clientName: 'Santa Exemplo', asaasCustomerId: 'cus-santa', monthlyValue: 2450, renewalAt: '2027-06-01', nextAdjustmentAt: '2027-06-01' }),
+    // Dois contratos sem cobrança no mês: card conta os dois
+    contract({ id: 'c-be1', clientName: 'Be Exemplo', asaasCustomerId: null, contactId: null, contactName: null, contactPhone: null, monthlyValue: 1750, endsAt: '2026-11-30' }),
+    contract({ id: 'c-be2', clientName: 'Be Exemplo', asaasCustomerId: null, contactId: null, contactName: null, contactPhone: null, serviceType: 'OTHER', monthlyValue: 1050 }),
+    // Contrato sem cadastro x cadastro ativo sem contrato, nome parecido
+    contract({ id: 'c-eloah', clientName: 'ELOAH FEMININA EXEMPLO', asaasCustomerId: 'cus-eloah', contactId: null, contactName: null, contactPhone: null, monthlyValue: 3000, renewalAt: '2027-06-01', nextAdjustmentAt: '2027-06-01' }),
+  ];
+  const entries = [
+    entry({ id: 'e-santa-dez', contractId: 'c-bruna', asaasCustomerId: 'cus-santa', value: 2450, dueDate: '2026-12-24', clientName: 'Santa Exemplo' }),
+    entry({ id: 'e-santa-mai', contractId: 'c-bruna', asaasCustomerId: 'cus-santa', value: 1650, dueDate: '2026-05-25', clientName: 'Santa Exemplo' }),
+    entry({ id: 'e-eloah', contractId: 'c-eloah', asaasCustomerId: 'cus-eloah', value: 3000, dueDate: '2026-12-05', status: 'PAID', paidAt: '2026-12-05', clientName: 'ELOAH FEMININA EXEMPLO' }),
+  ];
+  const profiles = [
+    { id: 'p-eloah', contactId: 'ct-eloah', clientStatus: 'ACTIVE', name: 'Responsável Eloah', brand: 'Eloah moda', legalName: null, email: null, phone: '85955554444' },
+  ];
+  const queue = buildQueue({
+    month: '2026-12', today: '2026-12-21', now: new Date('2026-12-21T15:00:00Z'),
+    statusFilter: 'active', contracts, entries, notices: [], profiles,
+  });
+
+  const santa = queue.clients.find((c) => c.key === 'asaas:cus-santa')!;
+  assert.equal(santa.totals.openMonth, 2450);
+  assert.equal(santa.totals.openOld, 1650);
+  assert.equal(santa.totals.monthDue, '2026-12-24');
+  assert.equal(santa.totals.oldDue, '2026-05-25');
+  assert.equal(santa.totals.open, 4100); // total preservado, só separado na exibição
+
+  assert.equal(queue.cards.unlaunchedCount, 2);
+  assert.equal(queue.cards.unlaunchedValue, 2800);
+
+  const be = queue.clients.find((c) => c.clientName === 'Be Exemplo')!;
+  assert.ok(be.inconsistencies.some((i) => i.kind === 'CONTRACT_MISSING_DATES'));
+  assert.equal(be.inconsistencies.filter((i) => i.kind === 'CONTRACT_MISSING_DATES').length, 1);
+  assert.ok(!santa.inconsistencies.some((i) => i.kind === 'CONTRACT_MISSING_DATES'));
+
+  // Contagem do cabeçalho = flags visíveis deduplicadas da lista devolvida
+  const visible = queue.clients.reduce((s, c) => s + c.inconsistencies.length, 0);
+  assert.equal(queue.cards.inconsistencyCount, visible);
+  assert.equal((queue.cards as any).inconsistencyClientCount, queue.clients.filter((c) => c.inconsistencies.length).length);
+
+  // Vínculo assistido: sugere o cadastro parecido, sem vincular sozinho
+  const eloah = queue.clients.find((c) => c.key === 'asaas:cus-eloah')!;
+  assert.equal(eloah.contracts[0].contactId, null);
+  assert.deepEqual(eloah.linkCandidates.map((x) => x.contactId), ['ct-eloah']);
 });
