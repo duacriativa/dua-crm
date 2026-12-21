@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MetaConversionsService } from '../pipelines/meta-conversions.service';
 import { CreateContractDto } from './dto/create-contract.dto';
@@ -222,6 +222,14 @@ export class ContractsService {
 
   async update(tenantId: string, id: string, dto: Partial<CreateContractDto>) {
     await this.findOne(tenantId, id);
+    // Vínculo assistido contrato x cadastro: contato precisa ser do mesmo tenant.
+    if (dto.contactId) {
+      const contact = await this.prisma.contact.findFirst({
+        where: { id: dto.contactId, tenantId },
+        select: { id: true },
+      });
+      if (!contact) throw new BadRequestException('Cadastro não encontrado para vincular ao contrato');
+    }
     return this.prisma.contract.update({
       where: { id },
       data: {

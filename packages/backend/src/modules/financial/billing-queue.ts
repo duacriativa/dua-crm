@@ -345,18 +345,25 @@ export function buildQueue(input: {
   // que cobre o cliente todo (valor ≈ soma dos contratos) cobre todos os contratos dele.
   const unlaunchedContractIds = new Set<string>();
   for (const g of groups.values()) {
+    // Status ACTIVE manda: endsAt antigo com contrato ainda ativo não esconde o
+    // lançamento faltando (ex.: dois contratos sem cobrança, card mostrava um só).
     const activeContracts = g.contracts.filter(
-      (c) =>
-        isContractActive(c) &&
-        (dateToYmd(c.startsAt) ?? '9999') < nextStart &&
-        (!c.endsAt || (dateToYmd(c.endsAt) ?? '') >= monthStart),
+      (c) => isContractActive(c) && (dateToYmd(c.startsAt) ?? '9999') < nextStart,
     );
     if (!activeContracts.length) continue;
     const contracted = activeContracts.reduce((s, c) => s + c.monthlyValue, 0);
-    const billed = g.entries
-      .filter((e) => inMonth(e) && e.status !== 'CANCELLED' && e.asaasPaymentId)
+    // Cobrança única do cliente todo cobre todos só quando não está vinculada a um
+    // contrato específico; cobrança vinculada cobre só o contrato dela.
+    const groupBilled = g.entries
+      .filter(
+        (e) =>
+          inMonth(e) &&
+          e.status !== 'CANCELLED' &&
+          e.asaasPaymentId &&
+          (!e.contractId || !activeContracts.some((c) => c.id === e.contractId)),
+      )
       .reduce((s, e) => s + e.value, 0);
-    if (contracted > 0 && billed >= 0.8 * contracted) continue;
+    if (contracted > 0 && groupBilled >= 0.8 * contracted) continue;
     for (const c of activeContracts) {
       const hasEntry = g.entries.some((e) => e.contractId === c.id && inMonth(e) && e.status !== 'CANCELLED');
       if (!hasEntry) unlaunchedContractIds.add(c.id);
@@ -453,6 +460,8 @@ export function buildQueue(input: {
       const notices = [...g.notices].sort((a, b) => (iso(b.createdAt) ?? '').localeCompare(iso(a.createdAt) ?? ''));
       const lastNotice = notices[0] ?? null;
 
+      const openMonth = open.filter(inMonth);
+      const openOld = open.filter((e) => (dateToYmd(e.dueDate) ?? '') < monthStart);
       const totals = {
         contracted: round2(g.contracts.filter(counted).reduce((s, c) => s + c.monthlyValue, 0)),
         billed: round2(entries.filter((e) => inMonth(e) && e.asaasPaymentId).reduce((s, e) => s + e.value, 0)),
@@ -460,7 +469,17 @@ export function buildQueue(input: {
         open: round2(open.reduce((s, e) => s + e.value, 0)),
         overdue: round2(open.filter((e) => (dateToYmd(e.dueDate) ?? '') < today).reduce((s, e) => s + e.value, 0)),
         upcoming: round2(open.filter((e) => (dateToYmd(e.dueDate) ?? '') >= today).reduce((s, e) => s + e.value, 0)),
+        // Mês x resíduo antigo separados: cabeçalho e ordenação usam o mês, o
+        // vencido de meses anteriores aparece à parte, sem somar no vencimento atual.
+        openMonth: round2(openMonth.reduce((s, e) => s + e.value, 0)),
+        overdueMonth: round2(openMonth.filter((e) => (dateToYmd(e.dueDate) ?? '') < today).reduce((s, e) => s + e.value, 0)),
+        upcomingMonth: round2(openMonth.filter((e) => (dateToYmd(e.dueDate) ?? '') >= today).reduce((s, e) => s + e.value, 0)),
+        openOld: round2(openOld.reduce((s, e) => s + e.value, 0)),
+        monthDue: openMonth.map((e) => dateToYmd(e.dueDate)).filter(Boolean).sort()[0] ?? null,
+        oldDue: openOld.map((e) => dateToYmd(e.dueDate)).filter(Boolean).sort()[0] ?? null,
       };
+      const overdueOpen = open.filter((e) => (dateToYmd(e.dueDate) ?? '') < today);
+      const dueTodayOpen = open.filter((e) => dateToYmd(e.dueDate) === today);
 
       const unlaunched = active && g.contracts.some((c) => unlaunchedContractIds.has(c.id));
       const missingLink = activeContracts.some((c) => !c.asaasCustomerId);
@@ -568,6 +587,16 @@ export function buildQueue(input: {
           });
         }
       }
+      // Contrato ativo sem início/renovação/reajuste gravados: flag própria, sem
+      // inventar data. Uma por cliente, mesmo com vários contratos sem data.
+      const missingDateContracts = activeContracts.filter((c) => contractSchedule(c, today).missingDates);
+      if (missingDateContracts.length) {
+        inconsistencies.push({
+          kind: 'CONTRACT_MISSING_DATES',
+          label: 'Renovação/reajuste sem data',
+          detail: `${missingDateContracts.length} contrato(s) ativo(s) sem data de renovação ou de reajuste anual gravada. Completar em Prazo e reajuste com a data real de início, sem data inventada.`,
+        });
+      }
       // Renovação e reajuste anual: alerta 60, 30 e 7 dias antes, sem mexer no Asaas.
       for (const c of activeContracts) {
         const s = contractSchedule(c, today);
@@ -651,10 +680,12 @@ export function buildQueue(input: {
           dueAt: nineAmFortaleza(today).toISOString(),
         };
       } else if (!activeContracts.length && (profileActive || contactClient)) {
-        urgency = 'MISSING';
+        urgency = overdueOpen.length ? 'OVERDUE' : 'MISSING';
         nextAction = {
           kind: 'CREATE_CONTRACT',
-          label: 'Cliente ativo sem contrato: cadastrar contrato ou inativar o cadastro',
+          label: overdueOpen.length
+            ? 'Cobrança vencida e cliente ativo sem contrato: vincular ou cadastrar o contrato e cobrar'
+            : 'Cliente ativo sem contrato: cadastrar contrato ou inativar o cadastro',
           dueAt: nineAmFortaleza(today).toISOString(),
         };
       } else if (pending) {
@@ -681,7 +712,7 @@ export function buildQueue(input: {
           .map((entry) => {
             const contract = entry.contractId ? contractById.get(entry.contractId) : undefined;
             if (!contract) return null;
-            const elig = contractEligibleForBilling(contract, contract.contactPhone);
+            const elig = contractEligibleForBilling(contract, contract.contactPhone || phoneRaw);
             return elig.ok ? { entry, clientKey: g.key } : null;
           })
           .filter(Boolean) as { entry: QueueEntry; clientKey: string }[];
@@ -697,11 +728,26 @@ export function buildQueue(input: {
           else if (upcoming && (!wait || upcoming.date < wait.date)) wait = { date: upcoming.date };
         }
         if (generate) {
-          urgency = open.some((e) => (dateToYmd(e.dueDate) ?? '') < today) ? 'OVERDUE' : 'TODAY';
+          urgency = overdueOpen.length ? 'OVERDUE' : 'TODAY';
           nextAction = {
             kind: 'GENERATE_NOTICE',
             label: 'Atualizar a fila para gerar o aviso devido',
             dueAt: nineAmFortaleza(generate.date).toISOString(),
+          };
+        } else if (overdueOpen.length || dueTodayOpen.length) {
+          // Vencido/vencendo sem aviso montado nunca fica sem ação sugerida, mesmo
+          // quando a régua não alcança por vínculo, telefone ou link faltando.
+          urgency = overdueOpen.length ? 'OVERDUE' : 'TODAY';
+          nextAction = {
+            kind: missing ? 'FIX_LINK' : 'OVERDUE_CHARGE',
+            label: missingInvoice
+              ? 'Cobrança vencida sem link de fatura: sincronizar com o Asaas e cobrar'
+              : missingLink
+                ? 'Cobrança vencida e contrato sem cliente do Asaas vinculado: vincular e cobrar'
+                : missingPhone
+                  ? 'Cobrança vencida e telefone de WhatsApp ausente ou inválido: corrigir e cobrar'
+                  : 'Cobrança vencida: cobrar hoje ou atualizar a fila para gerar o aviso',
+            dueAt: nineAmFortaleza(today).toISOString(),
           };
         } else if (missing) {
           urgency = 'MISSING';
@@ -753,8 +799,11 @@ export function buildQueue(input: {
         const alwaysToday = ['REPLIED', 'HUMAN', 'SEND_NOTICE'];
         const datedToday = ['APPROVE_NOTICE', 'GENERATE_NOTICE'];
         if (
-          nextAction &&
-          (alwaysToday.includes(nextAction.kind) || (datedToday.includes(nextAction.kind) && dueDay && dueDay <= today))
+          !billingPaused &&
+          ((overdueOpen.length > 0 || dueTodayOpen.length > 0) ||
+            (nextAction &&
+              (alwaysToday.includes(nextAction.kind) ||
+                (datedToday.includes(nextAction.kind) && dueDay && dueDay <= today))))
         ) {
           sections.actionToday.push(g.key);
         } else if (
@@ -771,8 +820,13 @@ export function buildQueue(input: {
       }
       if (paidInFull || inactivePaidEntries.length) sections.paid.push(g.key);
 
+      const dedupedInconsistencies = inconsistencies.filter(
+        (i, idx) =>
+          inconsistencies.findIndex((j) => j.kind === i.kind && j.label === i.label && j.detail === i.detail) === idx,
+      );
       return {
         key: g.key,
+        contactId: withContact?.contactId ?? g.profile?.contactId ?? g.contact?.id ?? null,
         clientName,
         contactName,
         phone,
@@ -816,9 +870,32 @@ export function buildQueue(input: {
         nextAction,
         urgency,
         totals,
-        inconsistencies,
+        inconsistencies: dedupedInconsistencies,
+        linkCandidates: [] as { contactId: string; name: string; reason: string }[],
       };
     });
+
+  // Vínculo assistido contrato sem cadastro x cadastro ativo sem contrato:
+  // sugere por nome parecido, nunca vincula sozinho. Confirmação é humana na UI.
+  const tokensOf = (name: string | null | undefined) =>
+    new Set(normalizeName(name ?? '').split(' ').filter((t) => t.length >= 4));
+  const cadastroSemContrato = clients.filter(
+    (c) => c.contactId && !c.contracts.some((ct) => ct.active) && c.active,
+  );
+  for (const c of clients) {
+    if (!c.contracts.some((ct) => ct.active && !ct.contactId)) continue;
+    const mine = new Set([...tokensOf(c.clientName), ...tokensOf(c.contactName)]);
+    c.linkCandidates = cadastroSemContrato
+      .filter((o) => o.key !== c.key && o.contactId)
+      .map((o) => {
+        const theirs = new Set([...tokensOf(o.clientName), ...tokensOf(o.contactName)]);
+        const shared = [...mine].filter((t) => theirs.has(t));
+        return shared.length
+          ? { contactId: o.contactId!, name: o.clientName, reason: `nome parecido: ${shared.join(', ')}` }
+          : null;
+      })
+      .filter(Boolean) as { contactId: string; name: string; reason: string }[];
+  }
 
   const URGENCY_RANK: Record<string, number> = {
     REPLIED: 0, HUMAN: 1, OVERDUE: 2, TODAY: 3, MISSING: 4, UNLAUNCHED: 5,
@@ -827,11 +904,13 @@ export function buildQueue(input: {
   clients.sort(
     (a, b) =>
       (URGENCY_RANK[a.urgency] ?? 8) - (URGENCY_RANK[b.urgency] ?? 8) ||
-      (a.nextAction?.dueAt ?? '9999').localeCompare(b.nextAction?.dueAt ?? '9999') ||
+      (a.totals.monthDue ?? a.nextAction?.dueAt ?? '9999').localeCompare(
+        b.totals.monthDue ?? b.nextAction?.dueAt ?? '9999',
+      ) ||
+      (b.totals.overdueMonth ?? 0) - (a.totals.overdueMonth ?? 0) ||
+      (b.totals.openOld ?? 0) - (a.totals.openOld ?? 0) ||
       a.clientName.localeCompare(b.clientName, 'pt-BR'),
   );
-
-  cards.inconsistencyCount = clients.reduce((s, c) => s + c.inconsistencies.length, 0);
 
   // Filtro de status: ativos (mais exceções que precisam de decisão: inativo com
   // cobrança aberta, inativo pago no mês e cobrança órfã), inativos ou todos.
@@ -846,6 +925,10 @@ export function buildQueue(input: {
       )
     );
   });
+  // Contagem do cabeçalho = flags visíveis na lista devolvida (filtro aplicado e
+  // deduplicadas), nunca o total global escondido atrás do filtro de status.
+  cards.inconsistencyCount = included.reduce((s, c) => s + c.inconsistencies.length, 0);
+  (cards as any).inconsistencyClientCount = included.filter((c) => c.inconsistencies.length > 0).length;
   const includedKeys = new Set(included.map((c) => c.key));
   const order = new Map(clients.map((c, i) => [c.key, i]));
   for (const key of Object.keys(sections) as (keyof typeof sections)[]) {
