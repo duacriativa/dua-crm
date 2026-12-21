@@ -37,17 +37,26 @@ const WINDOW_MS = 23.5 * 3600_000;
 /**
  * Qual lembrete mandar agora (1, 2 ou nenhum). Só quando a última mensagem é da IA,
  * no máximo 2 por silêncio, e sempre dentro da janela de 24h desde a última mensagem do cliente.
+ * Não lembra quando a IA não deixou pergunta no ar (ela mesma fechou o assunto, ex.: "é só me
+ * chamar quando quiser") nem quando o contato já tem reunião marcada.
  */
 export function followUpDue(p: {
   now: number; cfg: FollowUpConfig; lastIsAi: boolean; lastAt: number; lastInboundAt: number | null; nudges: number;
+  aiAsked: boolean; hasMeeting: boolean;
 }): 1 | 2 | null {
   if (!p.cfg.enabled || !p.lastIsAi || p.lastInboundAt === null || p.nudges >= 2) return null;
+  if (!p.aiAsked || p.hasMeeting) return null;
   const sinceClient = p.now - p.lastInboundAt;
   if (sinceClient >= WINDOW_MS) return null;
   const silence = p.now - p.lastAt;
   if (p.nudges === 0) return silence >= p.cfg.firstMinutes * 60_000 ? 1 : null;
   // 2º: depois do tempo escolhido ou, se ele passaria da janela, logo antes dela fechar
   return silence >= p.cfg.secondHours * 3600_000 || sinceClient >= WINDOW_MS - 30 * 60_000 ? 2 : null;
+}
+
+/** A IA deixou uma pergunta esperando resposta? (balões dela depois da última mensagem do cliente, sem contar lembretes) */
+export function aiAskedSince(aiTexts: (string | null | undefined)[]): boolean {
+  return aiTexts.some((t) => (t ?? '').includes('?'));
 }
 
 /** Lembretes só entre 8h e 21h (Brasília, UTC-3). */
