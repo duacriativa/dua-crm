@@ -1,5 +1,5 @@
 "use client";
-import { authFetch } from "@/lib/auth-fetch";
+import { authFetch, markSessionCookie } from "@/lib/auth-fetch";
 
 import { Sidebar, SidebarBrand, UserMenu } from "@/components/ui/sidebar";
 import { pintarTema, temaSalvo } from "@/lib/tema";
@@ -329,6 +329,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       router.replace("/login");
       return;
     }
+    markSessionCookie();
     setAuthed(true);
   }, [router]);
 

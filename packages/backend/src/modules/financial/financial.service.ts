@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { MetaAdsService } from '../meta-ads/meta-ads.service';
 import { diaBR, somaDias } from '../../common/periodo-br.util';
 import { normalizeName } from './asaas-sync.service';
+import { contractCountsInMonth, dateToYmd, isContractActive, todayFortaleza, ymdToDate } from './billing-rules';
+import { SERVICE_LABELS } from './billing-queue';
 
 @Injectable()
 export class FinancialService {
@@ -145,17 +147,17 @@ export class FinancialService {
    * AsaasSyncService (webhook + varredura); quem paga fora do Asaas segue com o lançamento manual.
    */
   async getClientes(tenantId: string, month?: string) {
-    const now = new Date();
-    const [year, mon] = month
-      ? month.split('-').map(Number)
-      : [now.getFullYear(), now.getMonth() + 1];
+    const today = todayFortaleza();
+    const monthStr = month ?? today.slice(0, 7);
+    const [year, mon] = monthStr.split('-').map(Number);
 
-    // Vencimentos do Asaas são gravados ao meio-dia UTC, então o mês é recortado em UTC
+    // Vencimento é dia civil gravado à meia-noite UTC (legado: meio-dia UTC),
+    // então o mês é recortado em UTC e a API devolve "YYYY-MM-DD" sem voltar um dia.
     const startOfMonth = new Date(Date.UTC(year, mon - 1, 1));
     const endOfMonth = new Date(Date.UTC(year, mon, 1));
     const inMonth = { gte: startOfMonth, lt: endOfMonth };
 
-    // Contrato cancelado depois não some dos meses em que estava ativo
+    // Contrato inativado/cancelado depois não some dos meses em que estava ativo
     const contracts = await this.prisma.contract.findMany({
       where: {
         tenantId,
@@ -163,6 +165,7 @@ export class FinancialService {
         OR: [
           { status: 'ACTIVE' },
           { cancelledAt: { gte: startOfMonth } },
+          { inactiveAt: { gte: startOfMonth } },
           { financialEntries: { some: { dueDate: inMonth, isCommission: false, status: { not: 'CANCELLED' } } } },
         ],
       },
@@ -174,14 +177,6 @@ export class FinancialService {
         },
       },
     });
-
-    const SERVICE_LABELS: Record<string, string> = {
-      SOCIAL_MEDIA: 'G. Redes',
-      PAID_TRAFFIC: 'G. Anúncios',
-      CRM_SETUP: 'CRM',
-      CONSULTING: 'Consultoria',
-      OTHER: 'Outro',
-    };
 
     // Cobrança única que cobre Redes + Anúncios (valor ≈ soma dos contratos do mesmo cliente
     // do Asaas) é repartida entre eles na proporção do valor; as demais ficam no próprio contrato.
@@ -205,10 +200,11 @@ export class FinancialService {
       }
     }
 
+    const currentMonth = today.slice(0, 7);
     const clients = contracts.map((c) => {
       const entries = parts.get(c.id)!.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
       let entry: {
-        id: string | null; status: string; paidAt: Date | null; dueDate: Date | null;
+        id: string | null; status: string; paidAt: string | null; dueDate: string | null;
         value: number; paid: number; source: 'asaas' | 'manual';
       } | null = null;
       if (entries.length) {
@@ -219,8 +215,9 @@ export class FinancialService {
           // id da cobrança em aberto (o botão Pago/Pendente do lançamento manual usa ele)
           id: (open[0] ?? entries[0]).id,
           status: !open.length ? 'PAID' : open.some((e) => e.status === 'OVERDUE') ? 'OVERDUE' : 'PENDING',
-          paidAt: paidAts.length ? new Date(Math.max(...paidAts.map((d) => d.getTime()))) : null,
-          dueDate: (open[0] ?? entries[0]).dueDate,
+          // Dia civil "YYYY-MM-DD": a tela não converte fuso e o dia não volta um.
+          paidAt: paidAts.length ? dateToYmd(new Date(Math.max(...paidAts.map((d) => d.getTime())))) : null,
+          dueDate: dateToYmd((open[0] ?? entries[0]).dueDate),
           value: entries.reduce((s, e) => s + e.value, 0),
           paid: paid.reduce((s, e) => s + e.value, 0),
           source: entries.some((e) => e.asaas) ? 'asaas' : 'manual',
@@ -234,6 +231,14 @@ export class FinancialService {
         serviceLabel: SERVICE_LABELS[c.serviceType] ?? c.serviceType,
         monthlyValue: c.monthlyValue,
         linked: !!c.asaasCustomerId,
+        status: c.status,
+        active: isContractActive(c),
+        // Conta nos totais do mês? Inativo sai do contratado/pendente do mês corrente;
+        // mês anterior à inativação continua contando (histórico).
+        countsInMonth: contractCountsInMonth(c, monthStr, currentMonth),
+        inactiveAt: (c.inactiveAt ?? c.cancelledAt)?.toISOString() ?? null,
+        inactiveReason: c.inactiveReason ?? c.cancellationReason,
+        billingPaused: c.billingPaused,
         entry,
       };
     });
@@ -241,9 +246,10 @@ export class FinancialService {
     const received = (c: (typeof clients)[number]) => c.entry?.paid ?? 0;
     const missing = (c: (typeof clients)[number]) =>
       c.entry?.status === 'PAID' ? 0 : Math.max(c.monthlyValue - received(c), 0);
+    const countedClients = clients.filter((c) => c.countsInMonth);
 
     const byService: Record<string, { label: string; contratado: number; recebido: number; pendente: number }> = {};
-    for (const c of clients) {
+    for (const c of countedClients) {
       const svc = (byService[c.serviceType] ??= { label: c.serviceLabel, contratado: 0, recebido: 0, pendente: 0 });
       svc.contratado += c.monthlyValue;
       svc.recebido += received(c);
@@ -251,14 +257,14 @@ export class FinancialService {
     }
 
     return {
-      month: `${year}-${String(mon).padStart(2, '0')}`,
+      month: monthStr,
       totals: {
-        contratado: clients.reduce((s, c) => s + c.monthlyValue, 0),
-        recebido: clients.reduce((s, c) => s + received(c), 0),
-        pendente: clients.reduce((s, c) => s + missing(c), 0),
+        contratado: countedClients.reduce((s, c) => s + c.monthlyValue, 0),
+        recebido: countedClients.reduce((s, c) => s + received(c), 0),
+        pendente: countedClients.reduce((s, c) => s + missing(c), 0),
       },
-      clientCount: new Set(clients.map((c) => normalizeName(c.clientName))).size,
-      unlinkedCount: clients.filter((c) => !c.linked).length,
+      clientCount: new Set(countedClients.map((c) => normalizeName(c.clientName))).size,
+      unlinkedCount: countedClients.filter((c) => !c.linked).length,
       byService,
       clients,
     };
@@ -278,7 +284,9 @@ export class FinancialService {
         description: dto.description ?? 'Mensalidade',
         value: dto.value,
         status: 'PENDING',
-        dueDate: new Date(`${dto.dueDate.slice(0, 10)}T12:00:00Z`),
+        // Dia civil à meia-noite UTC, igual ao sync do Asaas
+        dueDate: ymdToDate(dto.dueDate.slice(0, 10)),
+        asaasCustomerId: contract.asaasCustomerId,
       },
     });
   }
@@ -289,7 +297,8 @@ export class FinancialService {
       where: { id: entryId, tenantId, asaasPaymentId: null },
       data: {
         status: paid ? 'PAID' : 'PENDING',
-        paidAt: paid ? new Date() : null,
+        paidAt: paid ? ymdToDate(todayFortaleza()) : null,
+        ...(paid ? {} : { paymentMethod: null }),
       },
     });
   }

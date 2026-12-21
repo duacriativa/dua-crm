@@ -7,6 +7,7 @@ export const NOTIFY_EVENTS = {
   team_note: { label: 'Recados do time e dos bots', sub: 'Nota para um colega e avisos de bot' },
   payment_received: { label: 'Pagamento recebido', sub: 'Cobrança paga no Asaas' },
   payment_overdue: { label: 'Pagamento atrasado', sub: 'Cobrança vencida no Asaas' },
+  billing: { label: 'Cobrança do Financeiro', sub: 'Cliente respondeu ao aviso ou a régua passou para humano' },
   contract_expiring: { label: 'Contrato vencendo', sub: '30 dias antes do fim do contrato' },
   plan_order: { label: 'Plano 90 dias', sub: 'Pix confirmado e plano pronto para revisão' },
   sales_task: { label: 'Tarefas do comercial', sub: 'Tarefa nova na tela Tarefas (regras automáticas e leitura diária da IA)' },

@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MetaConversionsService } from '../pipelines/meta-conversions.service';
 import { CreateContractDto } from './dto/create-contract.dto';
+import { addMonthsYmd } from '../financial/billing-rules';
 
 @Injectable()
 export class ContractsService {
@@ -102,6 +103,20 @@ export class ContractsService {
         endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
         clicksignDocId: dto.clicksignDocId || null,
         notes: dto.notes || null,
+        dueDay: dto.dueDay ?? null,
+        termMonths: dto.termMonths ?? 6,
+        autoRenew: dto.autoRenew ?? true,
+        // Contrato novo tem início conhecido: renovação pelo prazo e reajuste em 12 meses.
+        renewalAt: dto.renewalAt
+          ? new Date(dto.renewalAt)
+          : new Date(`${addMonthsYmd((dto.startsAt || dto.signedAt).slice(0, 10), dto.termMonths ?? 6)}T00:00:00.000Z`),
+        nextAdjustmentAt: dto.nextAdjustmentAt
+          ? new Date(dto.nextAdjustmentAt)
+          : new Date(`${addMonthsYmd((dto.startsAt || dto.signedAt).slice(0, 10), 12)}T00:00:00.000Z`),
+        adjustmentIndex: dto.adjustmentIndex || 'IPCA',
+        adjustmentFloorPercent: dto.adjustmentFloorPercent ?? null,
+        lastAdjustmentAt: dto.lastAdjustmentAt ? new Date(dto.lastAdjustmentAt) : null,
+        listValue: dto.listValue ?? null,
       },
     });
 
@@ -214,6 +229,9 @@ export class ContractsService {
         signedAt: dto.signedAt ? new Date(dto.signedAt) : undefined,
         startsAt: dto.startsAt ? new Date(dto.startsAt) : undefined,
         endsAt: dto.endsAt ? new Date(dto.endsAt) : undefined,
+        renewalAt: dto.renewalAt ? new Date(dto.renewalAt) : undefined,
+        nextAdjustmentAt: dto.nextAdjustmentAt ? new Date(dto.nextAdjustmentAt) : undefined,
+        lastAdjustmentAt: dto.lastAdjustmentAt ? new Date(dto.lastAdjustmentAt) : undefined,
       },
     });
   }

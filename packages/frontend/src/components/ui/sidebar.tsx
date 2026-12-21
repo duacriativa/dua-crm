@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, type ComponentType, type ReactNode } from 
 import { usePathname, useRouter } from "next/navigation";
 import { NotificationsBell } from "@/components/notifications/notifications-bell";
 import api from "@/lib/api";
+import { clearSessionCookie } from "@/lib/auth-fetch";
 import { BrandLogo } from "@/components/ui/brand";
 import { aplicarTema, temaAtual, TEMA_EVENTO, type TemaId } from "@/lib/tema";
 import {
@@ -66,6 +67,7 @@ function logout(router: ReturnType<typeof useRouter>) {
   usuarioCache = null;
   localStorage.removeItem("access_token");
   localStorage.removeItem("refresh_token");
+  clearSessionCookie();
   router.push("/login");
 }
 
