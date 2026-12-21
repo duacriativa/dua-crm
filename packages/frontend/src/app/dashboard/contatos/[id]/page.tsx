@@ -708,6 +708,390 @@ function ContractsSection({ contactId, contactName }: { contactId: string; conta
   );
 }
 
+
+/* ── Resumo do cliente: ciclo de vida, financeiro, conversa e próxima ação ──
+   Consome GET /financial/contacts/:contactId/summary de forma defensiva:
+   se o backend ainda não tiver a rota (404), a página segue normal. */
+
+interface SummaryContract {
+  id: string; serviceType?: string; serviceLabel?: string; monthlyValue?: number;
+  status?: string; active?: boolean; linked?: boolean; billingPaused?: boolean;
+  signedAt?: string | null; startsAt?: string | null;
+  inactiveAt?: string | null; inactiveReason?: string | null; dueDay?: number | null;
+}
+interface SummaryEntry {
+  id: string; description?: string | null; value?: number; status?: string;
+  dueDate?: string | null; paidAt?: string | null; invoiceUrl?: string | null;
+  paymentMethod?: string | null; billingType?: string | null; createdAt?: string | null;
+}
+interface SummaryNotice {
+  id: string; stage?: string | null; status?: string; scheduledFor?: string | null;
+  sentAt?: string | null; repliedAt?: string | null; amount?: number | null;
+  messagePreview?: string | null; pausedReason?: string | null;
+}
+interface ContactSummary {
+  contactId: string;
+  lifecycle: "LEAD" | "ACTIVE_CLIENT" | "INACTIVE_CLIENT" | string;
+  responsible?: string | { name?: string } | null;
+  contracts?: SummaryContract[]; entries?: SummaryEntry[]; notices?: SummaryNotice[];
+  billingPaused?: boolean; billingPauseReason?: string | null;
+  nextAction?: { kind?: string; label?: string; dueAt?: string | null; noticeId?: string | null } | null;
+  totals?: { contracted?: number; billed?: number; received?: number; open?: number; overdue?: number; upcoming?: number } | null;
+  conversation?: { id: string; lastInteractionAt?: string | null; aiActive?: boolean } | null;
+}
+
+const LIFECYCLE: Record<string, { label: string; color: string }> = {
+  LEAD: { label: "Lead / Novo", color: "bg-blue-500/15 text-blue-600 border-blue-500/30" },
+  ACTIVE_CLIENT: { label: "Cliente ativo", color: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30" },
+  INACTIVE_CLIENT: { label: "Cliente inativo", color: "bg-slate-500/15 text-muted-foreground border-slate-500/30" },
+};
+
+// Vencimento "YYYY-MM-DD" montado na mão: o fuso não volta um dia.
+function fmtDueC(iso?: string | null) {
+  if (!iso) return "sem data";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+function fmtDTC(iso?: string | null) {
+  if (!iso) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return fmtDueC(iso);
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? fmtDueC(iso)
+    : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+const upC = (s?: string | null) => (s ?? "").toUpperCase();
+const entryPaid = (e: SummaryEntry) => ["PAID", "RECEIVED", "CONFIRMED"].includes(upC(e.status));
+const entryOpen = (e: SummaryEntry) => !entryPaid(e) && upC(e.status) !== "CANCELLED";
+function stageLabelC(stage?: string | null) {
+  const s = upC(stage);
+  if (s.includes("HUMAN")) return "Tarefa humana";
+  if (s.includes("BEFORE") || s.includes("PRE")) return "Aviso leve";
+  if (s.includes("AFTER") || s.includes("OVERDUE") || s.includes("LATE")) return "Cobrança educada";
+  if (s.includes("DUE")) return "Lembrete de vencimento";
+  return "Aviso de cobrança";
+}
+function responsibleName(r: ContactSummary["responsible"]) {
+  if (!r) return null;
+  return typeof r === "string" ? r : r.name || null;
+}
+
+function ClientSummaryCard({ contact, summary, state, briefings, onReload, onContactPatch }: {
+  contact: Contact;
+  summary: ContactSummary | null;
+  state: "loading" | "ok" | "unavailable";
+  briefings: { id: string; status: string; submittedAt?: string | null; createdAt?: string }[];
+  onReload: () => void;
+  onContactPatch: (patch: Partial<Contact>) => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
+  const [quick, setQuick] = useState({ phone: "", email: "", instagramHandle: "" });
+
+  const contracts = summary?.contracts ?? [];
+  const entries = summary?.entries ?? [];
+  const notices = summary?.notices ?? [];
+  const activeContracts = contracts.filter((c) => c.active !== false && upC(c.status) !== "CANCELLED" && upC(c.status) !== "FINISHED");
+  const openEntries = entries.filter(entryOpen);
+  const overdueEntries = openEntries.filter((e) => upC(e.status) === "OVERDUE");
+  const nextDue = [...openEntries].sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"))[0];
+  const totals = summary?.totals ?? {};
+  const openValue = totals.open ?? openEntries.reduce((s, e) => s + (e.value ?? 0), 0);
+  const overdueValue = totals.overdue ?? overdueEntries.reduce((s, e) => s + (e.value ?? 0), 0);
+  const monthlyTotal = totals.contracted ?? activeContracts.reduce((s, c) => s + (c.monthlyValue ?? 0), 0);
+  const paused = !!summary?.billingPaused || contracts.some((c) => c.billingPaused);
+  const hasBilling = openEntries.length > 0 || notices.length > 0;
+  const lifecycle = summary ? (LIFECYCLE[summary.lifecycle] ?? LIFECYCLE.LEAD) : null;
+  const chatHref = summary?.conversation?.id
+    ? `/dashboard/conversas?conv=${encodeURIComponent(summary.conversation.id)}${hasBilling ? "&signature=Financeiro&financeiro=1" : ""}`
+    : `/dashboard/conversas?phone=${encodeURIComponent(contact.phone || "")}&name=${encodeURIComponent(contact.name || "")}${hasBilling ? "&signature=Financeiro&financeiro=1" : ""}`;
+
+  const missing = [
+    !contact.phone && { key: "phone" as const, label: "WhatsApp", placeholder: "+55 85 90000-0000" },
+    !contact.email && { key: "email" as const, label: "E-mail", placeholder: "email@exemplo.com" },
+    !contact.instagramHandle && { key: "instagramHandle" as const, label: "Instagram", placeholder: "@suamarca" },
+  ].filter(Boolean) as { key: "phone" | "email" | "instagramHandle"; label: string; placeholder: string }[];
+
+  const act = async (key: string, fn: () => Promise<void>, ok: string) => {
+    setBusy(key); setFeedback(null);
+    try { await fn(); setFeedback({ type: "ok", msg: ok }); onReload(); }
+    catch (e: any) {
+      const m = e?.response?.data?.message ?? e?.message;
+      setFeedback({ type: "err", msg: (Array.isArray(m) ? m.join(" ") : m) || "Não foi possível concluir. Tente de novo." });
+    } finally { setBusy(null); }
+  };
+
+  const togglePause = () => {
+    if (!paused && !confirm(`Pausar a régua de cobrança de ${contact.name}? Nenhum aviso novo entra na fila até retomar.`)) return;
+    const reason = paused ? null : (prompt("Motivo da pausa (opcional):") || null);
+    const targets = paused ? contracts.filter((c) => c.billingPaused) : activeContracts.filter((c) => !c.billingPaused);
+    if (!targets.length) { setFeedback({ type: "err", msg: "Nenhum contrato para pausar ou retomar." }); return; }
+    act("pause", async () => {
+      for (const c of targets) await api.patch(`/financial/contracts/${c.id}/billing-pause`, { paused: !paused, reason });
+    }, paused ? "Régua retomada, em modo de aprovação." : "Régua pausada. Nenhum aviso novo será gerado.");
+  };
+
+  const toggleActive = () => {
+    const isActive = summary?.lifecycle === "ACTIVE_CLIENT";
+    if (isActive && !confirm(`Marcar ${contact.name} como inativo? Sai do contratado, da fila e da régua, sem apagar o histórico.`)) return;
+    const reason = isActive ? (prompt("Motivo (opcional):") || null) : null;
+    const targets = isActive ? activeContracts : contracts.filter((c) => c.active === false || upC(c.status) === "CANCELLED" || upC(c.status) === "FINISHED");
+    if (!targets.length) { setFeedback({ type: "err", msg: "Nenhum contrato para alterar." }); return; }
+    const today = new Date();
+    const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    act("active", async () => {
+      for (const c of targets)
+        await api.patch(`/financial/contracts/${c.id}/active`, { active: !isActive, inactiveAt: isActive ? todayISO : null, reason });
+    }, isActive ? "Cliente marcado como inativo, histórico preservado." : "Cliente reativado, em modo de aprovação.");
+  };
+
+  const editDueDay = () => {
+    const target = activeContracts[0] ?? contracts[0];
+    if (!target) { setFeedback({ type: "err", msg: "Nenhum contrato para definir o dia de vencimento." }); return; }
+    const current = target.dueDay ? String(target.dueDay) : "";
+    const answer = prompt(
+      `Dia de vencimento combinado (1 a 31). Em fevereiro cai no último dia do mês e em março volta ao dia combinado. Deixe vazio para limpar. Ajuste também a assinatura no Asaas.`,
+      current,
+    );
+    if (answer === null) return;
+    const day = answer.trim() === "" ? null : parseInt(answer, 10);
+    if (day !== null && (!Number.isInteger(day) || day < 1 || day > 31)) {
+      setFeedback({ type: "err", msg: "Informe um dia de 1 a 31." }); return;
+    }
+    act("dueDay", async () => {
+      for (const c of activeContracts.length ? activeContracts : [target])
+        await api.patch(`/financial/contracts/${c.id}/due-day`, { dueDay: day });
+    }, day ? `Vencimento combinado para o dia ${day}. Fevereiro cai no último dia e março volta ao dia ${day}.` : "Dia de vencimento limpo.");
+  };
+
+  const saveQuick = async () => {
+    const patch: Record<string, string> = {};
+    missing.forEach(({ key }) => { const v = quick[key].trim(); if (v) patch[key] = key === "instagramHandle" ? v.replace("@", "") : v; });
+    if (!Object.keys(patch).length) return;
+    setBusy("quick"); setFeedback(null);
+    try {
+      const res = await authFetch(`${API_URL}/api/v1/contacts/${contact.id}`, {
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error("Erro ao salvar. Tente novamente.");
+      onContactPatch(patch as Partial<Contact>);
+      setQuick({ phone: "", email: "", instagramHandle: "" });
+      setFeedback({ type: "ok", msg: "Cadastro completado." });
+    } catch (e: any) { setFeedback({ type: "err", msg: e.message || "Erro de conexão." }); }
+    finally { setBusy(null); }
+  };
+
+  const btn = "flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors disabled:opacity-50";
+
+  return (
+    <div className="bg-card surface-card p-6 shadow-none border border-border">
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="w-10 h-10 rounded-xl bg-violet-500/10 flex items-center justify-center text-violet-600">
+          <DollarSign size={20} />
+        </div>
+        <div className="flex-1 min-w-[160px]">
+          <h2 className="text-lg font-bold text-foreground">Resumo do cliente</h2>
+          <p className="text-xs text-muted-foreground">
+            {state === "loading" ? "Carregando contrato, cobrança e conversa..."
+              : state === "unavailable" ? "Resumo financeiro ainda não disponível para este contato."
+              : [lifecycle?.label, responsibleName(summary?.responsible) ? `responsável: ${responsibleName(summary?.responsible)}` : null].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        {lifecycle && (
+          <span className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${lifecycle.color}`}>{lifecycle.label}</span>
+        )}
+      </div>
+
+      {feedback && (
+        <div role="alert" className={`mb-4 rounded-xl border px-3 py-2 text-sm ${feedback.type === "ok" ? "bg-green-500/10 border-green-500/30 text-green-700" : "bg-red-500/10 border-red-500/30 text-red-600"}`}>
+          {feedback.msg}
+        </div>
+      )}
+
+      {state === "ok" && summary && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="rounded-2xl bg-muted/30 border border-border p-3.5">
+              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Contrato</p>
+              <p className="text-sm font-semibold text-foreground mt-1">
+                {activeContracts.length
+                  ? activeContracts.map((c) => c.serviceLabel || SERVICE_CONFIG[c.serviceType ?? ""]?.short || c.serviceType).join(" · ")
+                  : contracts.length ? "sem contrato ativo" : "nenhum contrato"}
+              </p>
+              {monthlyTotal > 0 && <p className="text-xs text-muted-foreground">{fmtVal(monthlyTotal)}/mês</p>}
+              {contracts.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {activeContracts[0]?.dueDay || contracts[0]?.dueDay
+                    ? `vence dia ${activeContracts[0]?.dueDay ?? contracts[0]?.dueDay} (fevereiro no último dia)`
+                    : "sem dia de vencimento definido"}{" "}
+                  <button onClick={editDueDay} disabled={busy === "dueDay"} className="font-semibold text-violet-600 hover:underline disabled:opacity-50">editar</button>
+                </p>
+              )}
+            </div>
+            <div className="rounded-2xl bg-muted/30 border border-border p-3.5">
+              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Próximo vencimento</p>
+              <p className="text-sm font-semibold text-foreground mt-1">{nextDue ? fmtDueC(nextDue.dueDate) : "nada em aberto"}</p>
+              {nextDue?.invoiceUrl && (
+                <a href={nextDue.invoiceUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-violet-600 hover:underline inline-flex items-center gap-1">
+                  Ver fatura no Asaas <ExternalLink size={11} />
+                </a>
+              )}
+            </div>
+            <div className="rounded-2xl bg-muted/30 border border-border p-3.5">
+              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Em aberto</p>
+              <p className={`text-sm font-semibold mt-1 ${overdueValue > 0 ? "text-red-600" : "text-foreground"}`}>{fmtVal(openValue)}</p>
+              <p className="text-xs text-muted-foreground">{overdueValue > 0 ? `${fmtVal(overdueValue)} vencido` : "nada vencido"}</p>
+            </div>
+            <div className="rounded-2xl bg-muted/30 border border-border p-3.5">
+              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Régua de cobrança</p>
+              <p className="text-sm font-semibold text-foreground mt-1">
+                {!contracts.length ? "sem contrato" : paused ? "Pausada" : "Ativa, modo de aprovação"}
+              </p>
+              {paused && summary.billingPauseReason && <p className="text-xs text-muted-foreground">{summary.billingPauseReason}</p>}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
+            <div className="rounded-2xl border border-border p-3.5">
+              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><MessageCircle size={12} /> Conversa</p>
+              {summary.conversation ? (
+                <p className="text-sm text-foreground mt-1">
+                  Última interação {summary.conversation.lastInteractionAt ? fmtDTC(summary.conversation.lastInteractionAt) : "sem registro"}
+                  {" · "}IA {summary.conversation.aiActive ? <strong className="text-emerald-600">ligada</strong> : <strong>desligada</strong>}
+                  {hasBilling && summary.conversation.aiActive && <span className="block text-xs text-red-600 mt-0.5">Cobrança com IA ligada: pare a IA na conversa antes de cobrar.</span>}
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground mt-1">Nenhuma conversa ainda.</p>
+              )}
+            </div>
+            <div className="rounded-2xl border border-border p-3.5">
+              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><Clock size={12} /> Próxima ação</p>
+              {summary.nextAction?.label ? (
+                <p className="text-sm text-foreground mt-1">
+                  {summary.nextAction.label}
+                  {summary.nextAction.dueAt && <span className="text-muted-foreground"> · {fmtDTC(summary.nextAction.dueAt)}</span>}
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground mt-1">Nenhuma ação prevista.</p>
+              )}
+              {briefings.length > 0 && (
+                <p className="text-xs text-muted-foreground mt-1.5">
+                  Briefing: {briefings.map((b) => (
+                    <a key={b.id} href={`/dashboard/briefings?id=${b.id}`} className="font-semibold text-violet-600 hover:underline mr-2">
+                      {b.status === "COMPLETE" ? "respondido" : "aguardando resposta"}
+                    </a>
+                  ))}
+                </p>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {missing.length > 0 && (
+        <div className="mt-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4">
+          <p className="text-sm font-semibold text-amber-700 flex items-center gap-2">
+            <AlertTriangle size={15} /> Cadastro incompleto: falta {missing.map((m) => m.label).join(", ")}
+          </p>
+          {!contact.phone && <p className="text-xs text-amber-700 mt-1">Sem WhatsApp, a régua de cobrança não alcança este cliente.</p>}
+          <div className="flex flex-wrap gap-2 mt-3">
+            {missing.map(({ key, label, placeholder }) => (
+              <label key={key} className="flex-1 min-w-[160px]">
+                <span className="sr-only">{label}</span>
+                <input value={quick[key]} onChange={(e) => setQuick((q) => ({ ...q, [key]: e.target.value }))}
+                  placeholder={`${label}: ${placeholder}`}
+                  className="w-full px-3 py-2 text-sm bg-card border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/40 text-foreground placeholder:text-muted-foreground" />
+              </label>
+            ))}
+            <button onClick={saveQuick} disabled={busy === "quick" || !missing.some(({ key }) => quick[key].trim())}
+              className="px-4 py-2 text-xs font-semibold text-white bg-amber-600 rounded-xl hover:bg-amber-500 disabled:opacity-50">
+              {busy === "quick" ? "Salvando..." : "Completar cadastro"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 mt-4">
+        <a href={chatHref} className={`${btn} bg-gradient-primary text-white border-transparent hover:opacity-90`}>
+          <MessageCircle size={14} /> Abrir chat{hasBilling ? " (Financeiro)" : ""}
+        </a>
+        <a href="/dashboard/financeiro" className={`${btn} border-border text-foreground hover:bg-muted/40`}>
+          <DollarSign size={14} /> Cobrar / avisar na fila
+        </a>
+        {state === "ok" && contracts.length > 0 && (
+          <>
+            <button onClick={togglePause} disabled={busy === "pause"} className={`${btn} ${paused ? "border-green-500/40 text-green-700 hover:bg-green-500/10" : "border-amber-500/40 text-amber-700 hover:bg-amber-500/10"}`}>
+              {busy === "pause" ? "Aguarde..." : paused ? "Retomar régua" : "Pausar régua"}
+            </button>
+            <button onClick={toggleActive} disabled={busy === "active"} className={`${btn} border-border text-muted-foreground hover:bg-muted/40`}>
+              {busy === "active" ? "Aguarde..." : summary?.lifecycle === "ACTIVE_CLIENT" ? "Marcar inativo" : "Marcar ativo"}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── Linha do tempo única ── */
+function ContactTimeline({ contact, summary }: { contact: Contact; summary: ContactSummary | null }) {
+  const [expanded, setExpanded] = useState(false);
+  type Ev = { at: string; title: string; detail?: string; color: string };
+  const events: Ev[] = [
+    { at: contact.createdAt, title: "Primeiro cadastro", color: "border-brand-500" },
+  ];
+  if (contact.updatedAt && contact.updatedAt !== contact.createdAt)
+    events.push({ at: contact.updatedAt, title: "Cadastro atualizado", color: "border-border" });
+  (summary?.contracts ?? []).forEach((c) => {
+    const label = c.serviceLabel || SERVICE_CONFIG[c.serviceType ?? ""]?.short || c.serviceType || "Contrato";
+    if (c.signedAt || c.startsAt)
+      events.push({ at: (c.signedAt || c.startsAt) as string, title: `Contrato ${label}`, detail: c.monthlyValue ? `${fmtVal(c.monthlyValue)}/mês` : undefined, color: "border-blue-500" });
+    if (c.inactiveAt)
+      events.push({ at: c.inactiveAt, title: `Cliente inativo (${label})`, detail: c.inactiveReason || undefined, color: "border-slate-400" });
+  });
+  (summary?.entries ?? []).forEach((e) => {
+    if (e.dueDate)
+      events.push({ at: e.dueDate, title: entryPaid(e) ? "Cobrança com vencimento" : upC(e.status) === "OVERDUE" ? "Cobrança vencida" : "Cobrança a vencer",
+        detail: `${e.description || "Mensalidade"} · ${fmtVal(e.value ?? 0)}`, color: upC(e.status) === "OVERDUE" && !entryPaid(e) ? "border-red-500" : "border-amber-500" });
+    if (e.paidAt)
+      events.push({ at: e.paidAt, title: "Pagamento recebido", detail: `${fmtVal(e.value ?? 0)}${e.paymentMethod || e.billingType ? ` · ${e.paymentMethod || e.billingType}` : ""}`, color: "border-green-500" });
+  });
+  (summary?.notices ?? []).forEach((n) => {
+    if (n.sentAt) events.push({ at: n.sentAt, title: `${stageLabelC(n.stage)} enviado`, detail: n.amount != null ? fmtVal(n.amount) : undefined, color: "border-violet-500" });
+    else if (n.scheduledFor) events.push({ at: n.scheduledFor, title: `${stageLabelC(n.stage)} programado`, detail: "aguardando aprovação, nada sai sozinho", color: "border-violet-300" });
+    if (n.repliedAt) events.push({ at: n.repliedAt, title: "Cliente respondeu ao aviso", detail: "régua pausada para humano", color: "border-emerald-500" });
+  });
+  if (summary?.conversation?.lastInteractionAt)
+    events.push({ at: summary.conversation.lastInteractionAt, title: "Última interação na conversa", detail: summary.conversation.aiActive ? "IA ligada" : "IA desligada", color: "border-emerald-400" });
+  if (summary?.nextAction?.dueAt && summary.nextAction.label)
+    events.push({ at: summary.nextAction.dueAt, title: `Próxima ação: ${summary.nextAction.label}`, color: "border-violet-600" });
+
+  const sorted = events.filter((e) => e.at).sort((a, b) => b.at.localeCompare(a.at));
+  const visible = expanded ? sorted : sorted.slice(0, 8);
+
+  return (
+    <div className="bg-card surface-card p-5 shadow-none border border-border">
+      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-6 px-1">Linha do tempo</h3>
+      <div className="space-y-5">
+        {visible.map((e, i) => (
+          <div key={i} className="relative pl-6 border-l-2 border-border pb-1">
+            <div className={`absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-card border-2 ${e.color}`} />
+            <p className="text-xs font-bold text-foreground">{e.title}</p>
+            {e.detail && <p className="text-xs text-muted-foreground mt-0.5">{e.detail}</p>}
+            <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
+              <Calendar size={10} /> {fmtDTC(e.at)}
+            </p>
+          </div>
+        ))}
+      </div>
+      {sorted.length > 8 && (
+        <button onClick={() => setExpanded((v) => !v)} className="mt-4 text-xs font-semibold text-primary hover:underline">
+          {expanded ? "Mostrar menos" : `Ver tudo (${sorted.length})`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function ContactProfilePage() {
   const { id } = useParams();
   const router = useRouter();
@@ -734,6 +1118,9 @@ export default function ContactProfilePage() {
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const [contactSegment, setContactSegment] = useState<string>("NEW");
+  const [summary, setSummary] = useState<ContactSummary | null>(null);
+  const [summaryState, setSummaryState] = useState<"loading" | "ok" | "unavailable">("loading");
+  const [contactBriefings, setContactBriefings] = useState<{ id: string; status: string; submittedAt?: string | null; createdAt?: string }[]>([]);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -773,6 +1160,30 @@ export default function ContactProfilePage() {
       .catch(() => {});
   }, [id]);
 
+  const fetchSummary = useCallback(async () => {
+    if (!id) return;
+    try {
+      const res = await api.get(`/financial/contacts/${id}/summary`);
+      setSummary(res.data);
+      setSummaryState("ok");
+    } catch {
+      setSummary(null);
+      setSummaryState("unavailable");
+    }
+  }, [id]);
+
+  useEffect(() => { fetchSummary(); }, [fetchSummary]);
+
+  useEffect(() => {
+    if (!id) return;
+    api.get("/briefings")
+      .then((r) => {
+        const rows = Array.isArray(r.data) ? r.data : [];
+        setContactBriefings(rows.filter((b: any) => b.contactId === id || b.contact?.id === id));
+      })
+      .catch(() => setContactBriefings([]));
+  }, [id]);
+
   useEffect(() => {
     if (contact) {
       const notes = contact.notes || "";
@@ -781,6 +1192,7 @@ export default function ContactProfilePage() {
       if (notes.includes("Faturamento:")) fields.faturamento = notes.split("Faturamento:")[1].split("\n")[0].trim();
       if (notes.includes("Atendimento de leads:")) fields.atendimento = notes.split("Atendimento de leads:")[1].split("\n")[0].trim();
       if (notes.includes("Interesse:")) fields.interesse = notes.split("Interesse:")[1].split("\n")[0].trim();
+      if (notes.includes("Modelo de venda:")) fields.modelo = notes.split("Modelo de venda:")[1].split("\n")[0].trim();
       setAditionalFields(fields);
       setContactSegment(contact.segment || "NEW");
     }
@@ -956,6 +1368,14 @@ export default function ContactProfilePage() {
                   <User size={12} /> Perfil do Contato
                 </span>
                 <span className="w-1 h-1 rounded-full bg-border" />
+                {summary && (
+                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${(LIFECYCLE[summary.lifecycle] ?? LIFECYCLE.LEAD).color}`}>
+                    {(LIFECYCLE[summary.lifecycle] ?? LIFECYCLE.LEAD).label}
+                  </span>
+                )}
+                {responsibleName(summary?.responsible) && (
+                  <span className="text-xs text-muted-foreground">responsável: {responsibleName(summary?.responsible)}</span>
+                )}
                 <SegmentBadge
                   contactId={contact.id}
                   segment={contactSegment}
@@ -967,7 +1387,12 @@ export default function ContactProfilePage() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => router.push(`/dashboard/conversas?phone=${encodeURIComponent(contact.phone || "")}&name=${encodeURIComponent(contact.name || "")}`)}
+              onClick={() => {
+                const hasBilling = (summary?.entries ?? []).some(entryOpen) || (summary?.notices ?? []).length > 0;
+                router.push(summary?.conversation?.id
+                  ? `/dashboard/conversas?conv=${encodeURIComponent(summary.conversation.id)}${hasBilling ? "&signature=Financeiro&financeiro=1" : ""}`
+                  : `/dashboard/conversas?phone=${encodeURIComponent(contact.phone || "")}&name=${encodeURIComponent(contact.name || "")}${hasBilling ? "&signature=Financeiro&financeiro=1" : ""}`);
+              }}
               className="flex items-center gap-2 px-5 py-2.5 bg-gradient-primary text-white rounded-xl font-bold text-sm hover:opacity-90 transition-all"
             >
               <MessageCircle className="w-4 h-4" />
@@ -1002,6 +1427,15 @@ export default function ContactProfilePage() {
           {/* Coluna Esquerda */}
           <div className="lg:col-span-2 space-y-6">
 
+            <ClientSummaryCard
+              contact={contact}
+              summary={summary}
+              state={summaryState}
+              briefings={contactBriefings}
+              onReload={fetchSummary}
+              onContactPatch={(patch) => setContact((c) => c ? { ...c, ...patch } : c)}
+            />
+
             {/* Card: Dados do Perfil */}
             <div className="bg-card surface-card p-6 shadow-none border border-border relative overflow-hidden">
               <div className="absolute top-0 right-0 p-8 opacity-[0.03] pointer-events-none">
@@ -1020,51 +1454,32 @@ export default function ContactProfilePage() {
                   onSaved={(patch) => setContact((c) => c ? { ...c, ...patch } : c)} />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-6">
-                <div className="space-y-6">
-                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-muted/30 border border-border transition-all hover:bg-card hover:shadow-md hover:scale-[1.02]">
-                    <div className="w-10 h-10 rounded-xl bg-card flex items-center justify-center shadow-none border border-border text-green-600">
-                      <DollarSign size={20} />
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Faturamento Mensal</p>
-                      <p className="text-sm font-semibold text-foreground">{aditionalFields.faturamento || "Não informado"}</p>
-                    </div>
+              {(() => {
+                const fields = [
+                  { label: "Faturamento Mensal", value: aditionalFields.faturamento, icon: <DollarSign size={20} />, color: "text-green-600" },
+                  { label: "Modelo de Venda", value: aditionalFields.modelo, icon: <Tag size={20} />, color: "text-purple-600" },
+                  { label: "Investimento Atual", value: aditionalFields.investimento, icon: <Filter size={20} />, color: "text-blue-600" },
+                  { label: "Interesse", value: aditionalFields.interesse, icon: <ArrowLeft size={20} className="rotate-180" />, color: "text-orange-600" },
+                ].filter((f) => f.value);
+                if (!fields.length) return (
+                  <p className="text-sm text-muted-foreground italic">
+                    Perfil do negócio ainda não preenchido. Use Editar para registrar faturamento, modelo de venda e interesse.
+                  </p>
+                );
+                return (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {fields.map((f) => (
+                      <div key={f.label} className="flex items-center gap-4 p-4 rounded-2xl bg-muted/30 border border-border">
+                        <div className={`w-10 h-10 rounded-xl bg-card flex items-center justify-center shadow-none border border-border ${f.color}`}>{f.icon}</div>
+                        <div>
+                          <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">{f.label}</p>
+                          <p className="text-sm font-semibold text-foreground">{f.value}</p>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-
-                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-muted/30 border border-border transition-all hover:bg-card hover:shadow-md hover:scale-[1.02]">
-                    <div className="w-10 h-10 rounded-xl bg-card flex items-center justify-center shadow-none border border-border text-purple-600">
-                      <Tag size={20} />
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Modelo de Venda</p>
-                      <p className="text-sm font-semibold text-foreground">Instagram/WhatsApp</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-6">
-                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-muted/30 border border-border transition-all hover:bg-card hover:shadow-md hover:scale-[1.02]">
-                    <div className="w-10 h-10 rounded-xl bg-card flex items-center justify-center shadow-none border border-border text-blue-600">
-                      <Filter size={20} />
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Investimento Atual</p>
-                      <p className="text-sm font-semibold text-foreground">{aditionalFields.investimento || "Não informado"}</p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-muted/30 border border-border transition-all hover:bg-card hover:shadow-md hover:scale-[1.02]">
-                    <div className="w-10 h-10 rounded-xl bg-card flex items-center justify-center shadow-none border border-border text-orange-600">
-                      <ArrowLeft size={20} className="rotate-180" />
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Interesse</p>
-                      <p className="text-sm font-semibold text-foreground">{aditionalFields.interesse || "Não informado"}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
             </div>
 
             {/* Card: Notas e Observações */}
@@ -1380,28 +1795,7 @@ export default function ContactProfilePage() {
             {/* Informações de Contato */}
             <ContactInfoEditor contact={contact} onSave={(updated) => setContact(c => c ? { ...c, ...updated } : c)} />
 
-            {/* Timeline do Lead */}
-            <div className="bg-card surface-card p-5 shadow-none border border-border">
-              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-6 px-1">Histórico do CRM</h3>
-
-              <div className="space-y-6">
-                <div className="relative pl-6 border-l-2 border-border pb-1">
-                  <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-card border-2 border-brand-500 shadow-none border border-border" />
-                  <p className="text-xs font-bold text-foreground">Primeiro Cadastro</p>
-                  <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-                    <Calendar size={10} /> {new Date(contact.createdAt).toLocaleDateString("pt-BR")} às {new Date(contact.createdAt).toLocaleTimeString("pt-BR", { hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                </div>
-
-                <div className="relative pl-6 border-l-2 border-border pb-1">
-                  <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-card border-2 border-border shadow-none border border-border" />
-                  <p className="text-xs font-bold text-muted-foreground">Última Atualização</p>
-                  <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-                    <Clock size={10} /> {new Date(contact.updatedAt).toLocaleDateString("pt-BR")}
-                  </p>
-                </div>
-              </div>
-            </div>
+            <ContactTimeline contact={contact} summary={summary} />
 
             {/* Tags */}
             <div className="bg-card surface-card p-5 shadow-none border border-border">

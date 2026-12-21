@@ -170,6 +170,7 @@ model Tenant {
   activities       Activity[]
   contracts        Contract[]
   financialEntries FinancialEntry[]
+  billingNotices   BillingNotice[]
   services         Service[]
 }
 
@@ -252,6 +253,7 @@ model Contact {
   orders         Order[]
   pipelineLeads  PipelineLead[]
   contracts      Contract[]
+  billingNotices BillingNotice[]
   activities     Activity[]
   meetings       Meeting[]
   instagramDiagnoses InstagramDiagnosis[]
@@ -515,6 +517,17 @@ model Contract {
   notes           String?
   cancellationReason String?          // motivo do cancelamento
   cancelledAt     DateTime?           // quando foi cancelado
+  // Financeiro: pausa da régua de cobrança (negociação, ajuste de data, erro de cadastro)
+  billingPaused     Boolean   @default(false)
+  billingPauseReason String?
+  billingPausedAt   DateTime?
+  // Cliente inativo (status FINISHED): fora da fila, do contratado do mês e da régua,
+  // sem apagar histórico. Reativar volta para ACTIVE e limpa estes campos.
+  inactiveAt      DateTime?
+  inactiveReason  String?
+  // Dia de vencimento combinado (1-31). Fevereiro cai no último dia do mês e
+  // março volta ao dia combinado (ex.: 30 -> 28/02 -> 30/03). Null = ainda não definido.
+  dueDay          Int?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
@@ -532,6 +545,10 @@ model FinancialEntry {
   contractId      String?
   contract        Contract?     @relation(fields: [contractId], references: [id])
   asaasPaymentId  String?       @unique  // ID do pagamento no Asaas
+  asaasCustomerId String?       // cliente do Asaas da cobrança
+  invoiceUrl      String?       // link da fatura (Pix/boleto) para o aviso do financeiro
+  billingType     String?       // forma de cobrança no Asaas: PIX | BOLETO | CREDIT_CARD | UNDEFINED…
+  paymentMethod   String?       // como foi pago: PIX | CASH (dinheiro) | BOLETO | CREDIT_CARD…
   clientName      String
   description     String?
   value           Float
@@ -547,6 +564,45 @@ model FinancialEntry {
   @@index([tenantId, status])
   @@index([tenantId, dueDate])
   @@index([asaasPaymentId])
+}
+
+/// Aviso da régua de cobrança do Financeiro: uma mensagem por cliente e vencimento
+/// (junta cobranças do mesmo dia), sempre em modo de aprovação. Nada sai sem aprovar
+/// e enviar na mão; o refresh só monta a fila. Etapas: BEFORE_3 (3 dias antes),
+/// DUE (vencimento ajustado), AFTER_2BD (2 dias úteis depois), HUMAN_5BD (5 dias
+/// úteis: para o automático e vira tarefa humana, sem mensagem).
+model BillingNotice {
+  id             String    @id @default(cuid())
+  tenantId       String
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clientKey      String    // asaas:<id> | contact:<id> | name:<nome normalizado>
+  contactId      String?
+  contact        Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contractIds    String[]  @default([])
+  entryIds       String[]  @default([]) // cobranças juntadas neste aviso
+  stage          String    // BEFORE_3 | DUE | AFTER_2BD | HUMAN_5BD
+  status         String    @default("PENDING_APPROVAL") // PENDING_APPROVAL | APPROVED | SENT | REPLIED | PAUSED | HUMAN
+  scheduledFor   DateTime  // disparo previsto: 9h America/Fortaleza do dia ajustado
+  dueDate        DateTime  // vencimento (meia-noite UTC, dia civil)
+  amount         Float
+  templateName   String?   // null no HUMAN_5BD
+  messagePreview String    // texto já com nome, valor, data e link, assinatura *Financeiro*:
+  recipientName  String?
+  phone          String?
+  approvedAt     DateTime?
+  sentAt         DateTime?
+  repliedAt      DateTime?
+  pausedReason   String?   // paid | replied | superseded | inactive | paused | manual:<texto>…
+  conversationId String?
+  lastError      String?
+  dedupeKey      String    // clientKey|vencimento|etapa: refresh idempotente
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([tenantId, dedupeKey])
+  @@index([tenantId, status, scheduledFor])
+  @@index([tenantId, clientKey])
+  @@index([contactId])
 }
 
 // ─── Módulo de Serviços ───────────────────────────────────────────────────────

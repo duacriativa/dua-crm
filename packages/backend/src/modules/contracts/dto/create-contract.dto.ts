@@ -1,5 +1,5 @@
 import { ContractServiceType, ContractStatus } from '@prisma/client';
-import { IsEnum, IsInt, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 
 // Todo campo precisa de decorator: o ValidationPipe global usa
 // forbidNonWhitelisted, então campo sem decorator derruba a requisição (400).
@@ -66,4 +66,11 @@ export class CreateContractDto {
   @IsOptional()
   @IsString()
   cancellationReason?: string;
+
+  /** Dia de vencimento combinado (1-31); fevereiro cai no último dia do mês. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  dueDay?: number;
 }

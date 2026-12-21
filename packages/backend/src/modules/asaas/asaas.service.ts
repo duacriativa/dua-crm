@@ -64,6 +64,10 @@ export class AsaasService {
     return all;
   }
 
+  async getCustomer(id: string) {
+    return this.fetch<AsaasCustomer>(`/customers/${encodeURIComponent(id)}`);
+  }
+
   async getPayments(status?: string, limit = 100) {
     const qs = status ? `?status=${status}&limit=${limit}` : `?limit=${limit}`;
     return this.fetch<{ data: AsaasPayment[]; totalCount: number }>(
@@ -111,6 +115,14 @@ export class AsaasService {
 
   async getPayment(id: string) {
     return this.fetch<AsaasPayment>(`/payments/${encodeURIComponent(id)}`);
+  }
+
+  /** Baixa em dinheiro: cliente pagou fora do Asaas (notifyCustomer false: quem avisa é a Dua). */
+  async receiveInCash(id: string, input: { paymentDate: string; value: number; notifyCustomer?: boolean }) {
+    return this.fetch<AsaasPayment>(`/payments/${encodeURIComponent(id)}/receiveInCash`, {
+      method: 'POST',
+      body: { paymentDate: input.paymentDate, value: input.value, notifyCustomer: input.notifyCustomer ?? false },
+    });
   }
 
   /** QR Code (PNG em base64) e copia-e-cola do Pix da cobrança. */

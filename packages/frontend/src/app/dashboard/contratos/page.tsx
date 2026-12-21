@@ -33,6 +33,7 @@ interface Contract {
   signedAt: string;
   startsAt: string;
   endsAt?: string;
+  dueDay?: number | null;
   notes?: string;
   cancellationReason?: string;
   cancelledAt?: string;
@@ -111,6 +112,10 @@ function ClientCard({ c, onCancel }: { c: Contract; onCancel: (c: Contract) => v
                 <span className="font-medium text-foreground/80">{new Date(c.endsAt).toLocaleDateString("pt-BR")}</span>
               </div>
             )}
+            <div>
+              <span className="block text-muted-foreground/60 mb-0.5">Vencimento</span>
+              <span className="font-medium text-foreground/80">{c.dueDay ? `dia ${c.dueDay} (fevereiro no último dia)` : "não definido, editar no Financeiro"}</span>
+            </div>
             {c.installments > 1 && (
               <div>
                 <span className="block text-muted-foreground/60 mb-0.5">Parcelas</span>
@@ -158,7 +163,7 @@ export default function ContratosPage() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
     clientName: "", serviceType: "SOCIAL_MEDIA", monthlyValue: "",
-    totalValue: "", installments: "1", signedAt: "", startsAt: "", endsAt: "",
+    totalValue: "", installments: "1", signedAt: "", startsAt: "", endsAt: "", dueDay: "",
     notes: "", clicksignDocId: "",
   });
   const [saving, setSaving] = useState(false);
@@ -184,10 +189,11 @@ export default function ContratosPage() {
         monthlyValue: parseFloat(form.monthlyValue),
         totalValue: parseFloat(form.totalValue || form.monthlyValue),
         installments: parseInt(form.installments),
+        dueDay: form.dueDay ? parseInt(form.dueDay) : undefined,
         endsAt: form.endsAt || undefined,
       });
       setShowForm(false);
-      setForm({ clientName: "", serviceType: "SOCIAL_MEDIA", monthlyValue: "", totalValue: "", installments: "1", signedAt: "", startsAt: "", endsAt: "", notes: "", clicksignDocId: "" });
+      setForm({ clientName: "", serviceType: "SOCIAL_MEDIA", monthlyValue: "", totalValue: "", installments: "1", signedAt: "", startsAt: "", endsAt: "", dueDay: "", notes: "", clicksignDocId: "" });
       load();
     } catch { } finally { setSaving(false); }
   };
@@ -285,6 +291,10 @@ export default function ContratosPage() {
             <div>
               <label className="block text-xs text-muted-foreground mb-1">Início do contrato</label>
               <input type="date" className="w-full border border-border bg-background text-foreground rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30" value={form.startsAt} onChange={e => setForm(p => ({ ...p, startsAt: e.target.value }))} />
+            </div>
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Dia de vencimento (1 a 31)</label>
+              <input type="number" min="1" max="31" className="w-full border border-border bg-background text-foreground rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30" value={form.dueDay} onChange={e => setForm(p => ({ ...p, dueDay: e.target.value }))} placeholder="Ex: 30 (fevereiro cai no último dia)" />
             </div>
             <div>
               <label className="block text-xs text-muted-foreground mb-1">Fim (vazio = recorrente)</label>

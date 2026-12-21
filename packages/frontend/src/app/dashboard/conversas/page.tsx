@@ -244,6 +244,10 @@ function ConversasInner() {
   const searchParams = useSearchParams();
   const phoneParam = searchParams.get("phone");
   const convParam = searchParams.get("conv");
+  // Vindo do Financeiro: ?signature=Financeiro&financeiro=1 seleciona a assinatura
+  // Financeiro (sem apagar as outras) e marca a conversa como cobrança, IA desligada.
+  const signatureParam = searchParams.get("signature");
+  const financeiroMode = searchParams.get("financeiro") === "1" || signatureParam === "Financeiro";
 
   const [activeTab, setActiveTab] = useState("ALL");
   const [search, setSearch] = useState("");
@@ -296,13 +300,19 @@ function ConversasInner() {
         // Assinaturas antigas, salvas só neste navegador: sobem para o servidor uma vez
         let local: string[] = [];
         try { local = JSON.parse(localStorage.getItem("crm_signatures") || "[]"); } catch {}
+        let list: string[] = data.signatures;
+        let current = data.signature || "";
         if (!data.signatures.length && local.length) {
-          const current = localStorage.getItem("crm_signature") || "";
-          setSignatures(local); setSignature(local.includes(current) ? current : "");
-          await persistSignatures(local, current);
-        } else {
-          setSignatures(data.signatures); setSignature(data.signature || "");
+          list = local;
+          const saved = localStorage.getItem("crm_signature") || "";
+          current = local.includes(saved) ? saved : "";
         }
+        if (signatureParam) {
+          if (!list.includes(signatureParam)) list = [...list, signatureParam];
+          current = signatureParam;
+        }
+        setSignatures(list); setSignature(current);
+        if (signatureParam || (!data.signatures.length && local.length)) await persistSignatures(list, current);
         try { localStorage.removeItem("crm_signatures"); localStorage.removeItem("crm_signature"); } catch {}
       } catch {}
     })();
@@ -632,7 +642,9 @@ function ConversasInner() {
         body: JSON.stringify({
           phone: newConvPhone.trim(),
           name: newConvName.trim() || undefined,
-          message: newConvMessage.trim() || undefined,
+          message: newConvMessage.trim()
+            ? (signature ? `*${signature}*:\n${newConvMessage.trim()}` : newConvMessage.trim())
+            : undefined,
         }),
       });
       if (!res.ok) return;
@@ -688,6 +700,11 @@ function ConversasInner() {
   const toggleAi = async (confirmed = false) => {
     if (!selected || aiBusy) return;
     const turnOn = !aiState?.active;
+    // Cobrança não mistura com atendimento automático: aqui a IA só desliga.
+    if (turnOn && financeiroMode) {
+      alert("Conversa do Financeiro: a IA fica desligada para não misturar cobrança com atendimento automático.");
+      return;
+    }
     // Ligar pede confirmação na janela do CRM; desligar é direto
     if (turnOn && !confirmed) { setAiConfirm(true); return; }
     setAiConfirm(false);
@@ -805,7 +822,7 @@ function ConversasInner() {
   const sendMessage = useCallback(async () => {
     if (!newMessage.trim() || !selected || sending) return;
     setSending(true);
-    const content = signature ? `*${signature}:*\n${newMessage.trim()}` : newMessage.trim();
+    const content = signature ? `*${signature}*:\n${newMessage.trim()}` : newMessage.trim();
     const quoted = replyingTo;
     setNewMessage("");
     setReplyingTo(null);
@@ -1202,7 +1219,7 @@ function ConversasInner() {
     const { file, previewUrl } = pendingFile;
     const convId = selected.id;
     const text = newMessage.trim();
-    const caption = text && signature ? `*${signature}:*\n${text}` : text;
+    const caption = text && signature ? `*${signature}*:\n${text}` : text;
     const mediatype = file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : "document";
     setSendingMedia(true);
     setPendingFile(null);
@@ -1767,11 +1784,37 @@ function ConversasInner() {
             </button>
           </div>
         )}
+        {financeiroMode && (
+          <div className={`mb-2 flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl border text-xs ${aiState?.active ? "bg-red-50 border-red-300 text-red-800" : "bg-amber-50 border-amber-200 text-amber-800"}`} role="status">
+            <span className="flex-1 min-w-[200px]">
+              <strong>Conversa do Financeiro.</strong>{" "}
+              {aiState?.active
+                ? "A IA está ativa nesta conversa: pare a IA antes de falar de cobrança, para não misturar com atendimento automático."
+                : "IA desligada para cobrança, do jeito certo. Não ligue IA nem bot nesta conversa."}
+              {signature !== "Financeiro" && <> A assinatura atual não é Financeiro: troque antes de enviar.</>}
+            </span>
+            {signature !== "Financeiro" && (
+              <button onClick={() => saveSignatures(signatures.includes("Financeiro") ? signatures : [...signatures, "Financeiro"], "Financeiro")}
+                className="shrink-0 font-semibold px-2.5 py-1 rounded-full bg-amber-600 text-white hover:bg-amber-500">
+                Usar assinatura Financeiro
+              </button>
+            )}
+            {aiState?.active && (
+              <button onClick={() => toggleAi()} disabled={aiBusy}
+                className="shrink-0 font-bold px-3 py-1.5 rounded-full bg-red-600 text-white hover:bg-red-500 disabled:opacity-60">
+                Parar a IA
+              </button>
+            )}
+          </div>
+        )}
         {aiState?.active && (
           <div className="mb-2 flex items-center gap-2 px-3 py-2 rounded-xl bg-brand-50 border border-brand-200 text-xs text-brand-800">
             <Sparkles className="w-3.5 h-3.5 shrink-0 text-brand-600" />
             <span className="flex-1 min-w-0">A IA está respondendo esta conversa. Se você escrever, ela para.</span>
-            <button onClick={() => toggleAi()} disabled={aiBusy} className="shrink-0 font-semibold text-brand-700 hover:underline disabled:opacity-60">Parar</button>
+            <button onClick={() => toggleAi()} disabled={aiBusy}
+              className={financeiroMode
+                ? "shrink-0 font-bold px-3 py-1.5 rounded-full bg-red-600 text-white hover:bg-red-500 disabled:opacity-60"
+                : "shrink-0 font-semibold text-brand-700 hover:underline disabled:opacity-60"}>Parar</button>
           </div>
         )}
         {suggestion !== null && (

@@ -204,6 +204,27 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
   async onInbound(e: InboundMessageEvent) {
     try {
       const now = new Date();
+      // Trava da cobrança: cliente que recebeu aviso do Financeiro nos últimos 30 dias
+      // (ou já respondeu a ele) não volta para bot nenhum. A conversa é do financeiro,
+      // humano, sem automação nem fluxo de vendas misturado.
+      const billing = await this.prisma.billingNotice.findFirst({
+        where: {
+          tenantId: e.tenantId,
+          contactId: e.contactId,
+          OR: [
+            { status: 'SENT', sentAt: { gte: new Date(now.getTime() - 30 * 24 * 3600_000) } },
+            { status: 'REPLIED', repliedAt: { gte: new Date(now.getTime() - 30 * 24 * 3600_000) } },
+          ],
+        },
+        select: { id: true },
+      }).catch(() => null);
+      if (billing) {
+        await this.prisma.automationRun.updateMany({
+          where: { tenantId: e.tenantId, contactId: e.contactId, status: { in: ACTIVE } },
+          data: { status: 'HANDED_OFF', finishedAt: now, nextRunAt: null, lastError: 'Cobrança do Financeiro assumiu a conversa' },
+        });
+        return;
+      }
       await this.prisma.automationRun.updateMany({
         where: { tenantId: e.tenantId, contactId: e.contactId, status: { in: ACTIVE }, repliedAt: null },
         data: { repliedAt: now },

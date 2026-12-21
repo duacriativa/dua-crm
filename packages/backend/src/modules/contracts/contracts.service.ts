@@ -102,6 +102,7 @@ export class ContractsService {
         endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
         clicksignDocId: dto.clicksignDocId || null,
         notes: dto.notes || null,
+        dueDay: dto.dueDay ?? null,
       },
     });
 

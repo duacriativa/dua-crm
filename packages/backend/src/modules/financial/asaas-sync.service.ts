@@ -1,24 +1,21 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PaymentStatus } from '@prisma/client';
 import { AsaasCustomer, AsaasPayment, AsaasService } from '../asaas/asaas.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { normalizeName, paymentMethodOf } from './billing-rules';
+
+export { normalizeName };
 
 const SYNC_MS = 6 * 60 * 60 * 1000;
 
-/** Nome "comparável": sem acento, caixa, pontuação e sufixos de empresa. */
-export function normalizeName(s: string) {
-  return (s || '')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/\b(ltda|me|eireli|mei|epp|sa|comercio|confeccoes|store|shop|moda|modas)\b/g, '')
-    .replace(/[^a-z0-9\s]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/** YYYY-MM-DD do Asaas → meio-dia UTC, para cair no mesmo dia em qualquer fuso. */
+/**
+ * YYYY-MM-DD do Asaas → meia-noite UTC. Vencimento é dia civil: a API devolve
+ * "YYYY-MM-DD" e ninguém converte fuso, então o dia não volta um na tela.
+ * (Registros antigos ao meio-dia UTC leem o mesmo dia.)
+ */
 function asaasDate(d?: string | null) {
-  return d ? new Date(`${d.slice(0, 10)}T12:00:00Z`) : null;
+  return d ? new Date(`${d.slice(0, 10)}T00:00:00.000Z`) : null;
 }
 
 function ymd(d: Date) {
@@ -42,10 +39,12 @@ export class AsaasSyncService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AsaasSyncService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
+  private lastSyncAt = 0;
 
   constructor(
     private readonly asaas: AsaasService,
     private readonly prisma: PrismaService,
+    private readonly events: EventEmitter2,
   ) {}
 
   onModuleInit() {
@@ -59,12 +58,27 @@ export class AsaasSyncService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
-  /** Do 1º dia de N meses atrás até o fim do mês que vem. */
+  /** Do 1º dia de N meses atrás até o fim de daqui a 2 meses (pega o vencimento de fevereiro já em dezembro). */
   async syncDefaultRange(monthsBack = 1) {
     const now = new Date();
     const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsBack, 1));
-    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0));
+    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 3, 0));
     return this.syncRange(ymd(from), ymd(to));
+  }
+
+  /**
+   * Garante leitura fresca do Asaas antes de montar a fila/régua: se a última
+   * varredura tem mais de 5 minutos, roda uma agora (com teto de espera) para
+   * troca de vencimento feita no Asaas aparecer sem sincronizar cliente a cliente.
+   * Falha ou demora não bloqueia a tela: ela abre com o que já está no banco.
+   */
+  async ensureFresh(maxAgeMs = 5 * 60 * 1000) {
+    if (!process.env.ASAAS_API_KEY || this.running) return;
+    if (Date.now() - this.lastSyncAt < maxAgeMs) return;
+    await Promise.race([
+      this.syncDefaultRange(2).catch((err) => this.logger.warn(`ensureFresh: ${err.message}`)),
+      new Promise((resolve) => setTimeout(resolve, 6000).unref()),
+    ]);
   }
 
   async syncRange(from: string, to: string) {
@@ -78,7 +92,8 @@ export class AsaasSyncService implements OnModuleInit, OnModuleDestroy {
         if (await this.upsertPayment(p)) synced++;
         else unlinked++;
       }
-      this.logger.log(`Asaas sync ${from}..${to}: ${synced} lançadas, ${unlinked} sem contrato`);
+      this.lastSyncAt = Date.now();
+      this.logger.log(`Asaas sync ${from}..${to}: ${synced} lançadas (inclui órfãs sem contrato), ${unlinked} não lançadas`);
       return { skipped: false, synced, unlinked };
     } catch (err: any) {
       this.logger.error('Asaas sync falhou: ' + err.message);
@@ -100,25 +115,30 @@ export class AsaasSyncService implements OnModuleInit, OnModuleDestroy {
     for (const p of res.data || []) await this.upsertPayment(p);
   }
 
-  /** Grava a cobrança no contrato certo. Retorna false quando o cliente do Asaas não tem contrato vinculado. */
+  /**
+   * Grava a cobrança no contrato certo. Sem contrato vinculado, guarda como
+   * lançamento órfão (contractId null) para aparecer nas inconsistências da fila,
+   * desde que o tenant seja inequívoco: lançamento já existente ou um único tenant
+   * no banco. Em multi-tenant sem lançamento prévio, não inventa dono: a fila
+   * expõe a cobrança pela consulta do período ao Asaas. Cobrança do Plano 90 Dias
+   * é venda de produto, não mensalidade: nunca vira órfã.
+   */
   async upsertPayment(p: AsaasPayment): Promise<boolean> {
     if (!p?.id) return false;
     const existing = await this.prisma.financialEntry.findUnique({ where: { asaasPaymentId: p.id } });
 
     // Sempre recalcula: o resultado não pode depender da ordem em que os contratos foram vinculados
     const contract = await this.pickContract(p);
-    if (!contract) {
-      // Cliente desvinculado: o lançamento antigo não vale mais para nenhum contrato
-      if (existing?.asaasPaymentId && existing.contractId) {
-        await this.prisma.financialEntry.delete({ where: { id: existing.id } });
-      }
-      return false;
-    }
+    if (!contract) return this.upsertOrphan(p, existing);
 
     const status = mapStatus(p);
     const data = {
       tenantId: contract.tenantId,
       contractId: contract.id,
+      asaasCustomerId: p.customer ?? contract.asaasCustomerId,
+      invoiceUrl: p.invoiceUrl ?? null,
+      billingType: p.billingType ?? null,
+      paymentMethod: paymentMethodOf(p),
       clientName: contract.clientName,
       description: p.description || 'Mensalidade',
       value: Number(p.value ?? 0),
@@ -126,11 +146,94 @@ export class AsaasSyncService implements OnModuleInit, OnModuleDestroy {
       dueDate: asaasDate(p.dueDate) ?? new Date(),
       paidAt: status === 'PAID' ? asaasDate(p.clientPaymentDate || p.paymentDate || p.confirmedDate) ?? new Date() : null,
     };
-    await this.prisma.financialEntry.upsert({
+    const entry = await this.prisma.financialEntry.upsert({
       where: { asaasPaymentId: p.id },
       create: { ...data, asaasPaymentId: p.id },
       update: data,
     });
+    // Dia combinado ainda vazio: aprende do vencimento da cobrança (depois só muda na tela).
+    if (!contract.dueDay && p.dueDate) {
+      const day = Number(p.dueDate.slice(8, 10));
+      if (day >= 1 && day <= 31) {
+        await this.prisma.contract.update({ where: { id: contract.id }, data: { dueDay: day } }).catch(() => {});
+      }
+    }
+    // Vencimento trocado no Asaas: aviso montado com a data antiga é refeito.
+    if (existing && existing.dueDate && data.dueDate && ymd(existing.dueDate) !== ymd(data.dueDate) && status !== 'PAID' && status !== 'CANCELLED') {
+      this.events.emit('financial.entries_rescheduled', { tenantId: contract.tenantId, entryIds: [entry.id] });
+    }
+    // Pagou (ou cancelou): a régua para na hora, sem esperar o próximo refresh.
+    if (status === 'PAID' || status === 'CANCELLED') {
+      this.events.emit('financial.entries_settled', {
+        tenantId: contract.tenantId,
+        entryIds: [entry.id],
+        reason: status === 'PAID' ? 'paid' : 'cancelled',
+      });
+    }
+    return true;
+  }
+
+  private async upsertOrphan(
+    p: AsaasPayment,
+    existing: { id: string; tenantId: string; contractId: string | null; clientName: string; dueDate: Date } | null,
+  ): Promise<boolean> {
+    const planOrder = await this.prisma.planOrder.findFirst({
+      where: {
+        OR: [{ asaasPaymentId: p.id }, ...(p.externalReference ? [{ id: p.externalReference }] : [])],
+      },
+      select: { id: true },
+    });
+    if (planOrder) {
+      if (existing && !existing.contractId) {
+        await this.prisma.financialEntry.delete({ where: { id: existing.id } });
+      }
+      return false;
+    }
+
+    let tenantId = existing?.tenantId ?? null;
+    if (!tenantId) {
+      const tenants = await this.prisma.tenant.findMany({ select: { id: true }, take: 2 });
+      if (tenants.length !== 1) return false; // multi-tenant: não inventa dono
+      tenantId = tenants[0].id;
+    }
+
+    const status = mapStatus(p);
+    let clientName = existing && existing.clientName !== p.customer ? existing.clientName : null;
+    if (!clientName) {
+      clientName = await this.asaas
+        .getCustomer(p.customer)
+        .then((c) => c.name)
+        .catch(() => p.customer);
+    }
+    const data = {
+      tenantId,
+      contractId: null,
+      asaasCustomerId: p.customer ?? null,
+      invoiceUrl: p.invoiceUrl ?? null,
+      billingType: p.billingType ?? null,
+      paymentMethod: paymentMethodOf(p),
+      clientName,
+      description: p.description || 'Mensalidade',
+      value: Number(p.value ?? 0),
+      status,
+      dueDate: asaasDate(p.dueDate) ?? new Date(),
+      paidAt: status === 'PAID' ? asaasDate(p.clientPaymentDate || p.paymentDate || p.confirmedDate) ?? new Date() : null,
+    };
+    const entry = await this.prisma.financialEntry.upsert({
+      where: { asaasPaymentId: p.id },
+      create: { ...data, asaasPaymentId: p.id },
+      update: data,
+    });
+    if (existing && existing.dueDate && data.dueDate && ymd(existing.dueDate) !== ymd(data.dueDate) && status !== 'PAID' && status !== 'CANCELLED') {
+      this.events.emit('financial.entries_rescheduled', { tenantId, entryIds: [entry.id] });
+    }
+    if (status === 'PAID' || status === 'CANCELLED') {
+      this.events.emit('financial.entries_settled', {
+        tenantId,
+        entryIds: [entry.id],
+        reason: status === 'PAID' ? 'paid' : 'cancelled',
+      });
+    }
     return true;
   }
 

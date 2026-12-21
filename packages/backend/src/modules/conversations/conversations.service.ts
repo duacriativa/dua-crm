@@ -306,6 +306,7 @@ export class ConversationsService {
     language: string,
     components: any[],
     preview?: string,
+    opts?: { senderName?: string },
   ) {
     const conv = await this.prisma.conversation.findFirst({
       where: { id: conversationId, tenantId },
@@ -324,6 +325,9 @@ export class ConversationsService {
         type: 'TEMPLATE',
         // Texto já com as variáveis preenchidas (montado no front), para exibir no balão
         content: preview?.trim() || `[template: ${name}]`,
+        templateName: name,
+        // Assinatura de quem manda (ex.: "Financeiro" na régua de cobrança)
+        senderName: opts?.senderName ?? null,
         sentAt: new Date(),
         externalId,
       },
