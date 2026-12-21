@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import {
   BILLING_TEMPLATES,
+  addMonthsYmd,
   classifyLifecycle,
+  contractSchedule,
   contractCountsInMonth,
   contractEligibleForBilling,
   contractMatchesContact,
@@ -36,6 +38,28 @@ test('dia de vencimento combinado: fevereiro cai no último dia e março retoma'
   assert.equal(dueDateForMonth('2027-02', 31), '2027-02-28');
   assert.equal(dueDateForMonth('2027-04', 31), '2027-04-30');
   assert.equal(dueDateForMonth('2027-02', null), null);
+});
+
+test('renovação e reajuste: prazo de 6 meses, reajuste em 12, alertas 60/30/7, sem data inventada', () => {
+  assert.equal(addMonthsYmd('2026-12-21', 6), '2027-06-21');
+  assert.equal(addMonthsYmd('2026-08-31', 6), '2027-02-28');
+  assert.equal(addMonthsYmd('2026-12-21', 12), '2027-12-21');
+  const s = contractSchedule(
+    { monthlyValue: 2000, termMonths: 6, autoRenew: true, renewalAt: '2027-01-15', nextAdjustmentAt: '2027-06-21', adjustmentIndex: 'IPCA', adjustmentFloorPercent: 5, listValue: 2500 },
+    '2026-12-21',
+  );
+  assert.equal(s.renewalDays, 25);
+  assert.equal(s.renewalAlert, 30);
+  assert.equal(s.adjustmentAlert, null);
+  assert.equal(s.estimatedValue, 2100);
+  assert.equal(s.missingDates, false);
+  const semData = contractSchedule({ monthlyValue: 2000 }, '2026-12-21');
+  assert.equal(semData.renewalAt, null);
+  assert.equal(semData.nextAdjustmentAt, null);
+  assert.equal(semData.missingDates, true);
+  assert.equal(semData.estimatedValue, null);
+  assert.equal(contractSchedule({ monthlyValue: 1, renewalAt: '2026-12-28' }, '2026-12-21').renewalAlert, 7);
+  assert.equal(contractSchedule({ monthlyValue: 1, renewalAt: '2027-02-19' }, '2026-12-21').renewalAlert, 60);
 });
 
 test('feriados nacionais fixos e móveis (Sexta Santa e Corpus Christi)', () => {

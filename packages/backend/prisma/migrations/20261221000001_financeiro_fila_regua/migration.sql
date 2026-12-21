@@ -53,3 +53,13 @@ REVOKE ALL ON TABLE "BillingNotice" FROM anon, authenticated;
 
 -- Dia de vencimento combinado do contrato (fevereiro: último dia, março retoma)
 ALTER TABLE "Contract" ADD COLUMN IF NOT EXISTS "dueDay" INTEGER;
+
+-- Assinatura (prazo, renovação) e reajuste anual do contrato
+ALTER TABLE "Contract" ADD COLUMN IF NOT EXISTS "termMonths" INTEGER NOT NULL DEFAULT 6;
+ALTER TABLE "Contract" ADD COLUMN IF NOT EXISTS "autoRenew" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "Contract" ADD COLUMN IF NOT EXISTS "renewalAt" TIMESTAMP(3);
+ALTER TABLE "Contract" ADD COLUMN IF NOT EXISTS "nextAdjustmentAt" TIMESTAMP(3);
+ALTER TABLE "Contract" ADD COLUMN IF NOT EXISTS "adjustmentIndex" TEXT NOT NULL DEFAULT 'IPCA';
+ALTER TABLE "Contract" ADD COLUMN IF NOT EXISTS "adjustmentFloorPercent" DOUBLE PRECISION;
+ALTER TABLE "Contract" ADD COLUMN IF NOT EXISTS "lastAdjustmentAt" TIMESTAMP(3);
+ALTER TABLE "Contract" ADD COLUMN IF NOT EXISTS "listValue" DOUBLE PRECISION;

@@ -68,6 +68,12 @@ export class FinancialController {
     return this.billing.setDueDay(req.user.tenantId, id, body);
   }
 
+  /** Prazo, renovação e reajuste anual. Não altera valor no Asaas. */
+  @Patch('contracts/:id/terms')
+  setContractTerms(@Request() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.billing.setContractTerms(req.user.tenantId, id, body ?? {});
+  }
+
   @Patch('contracts/:id/billing-pause')
   setBillingPause(
     @Request() req: any,

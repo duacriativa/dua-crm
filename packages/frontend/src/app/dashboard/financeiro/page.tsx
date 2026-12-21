@@ -111,6 +111,17 @@ interface QueueContract {
   asaasCustomerId?: string | null; contactId?: string | null; phone?: string | null;
   billingPaused?: boolean; inactiveAt?: string | null; inactiveReason?: string | null;
   dueDay?: number | null; expectedDueDate?: string | null;
+  startsAt?: string | null;
+  schedule?: {
+    termMonths: number; autoRenew: boolean;
+    renewalAt: string | null; nextAdjustmentAt: string | null;
+    adjustmentIndex: string; adjustmentFloorPercent: number | null;
+    lastAdjustmentAt: string | null; listValue: number | null;
+    currentValue: number; estimatedValue: number | null;
+    renewalDays: number | null; adjustmentDays: number | null;
+    renewalAlert: number | null; adjustmentAlert: number | null;
+    missingDates: boolean;
+  } | null;
 }
 interface QueueEntry {
   id: string; contractId?: string | null; asaasPaymentId?: string | null;
@@ -128,7 +139,7 @@ interface QueueNotice {
 }
 type InconsistencyKind =
   | "CONTRACT_WITHOUT_CLIENT" | "ACTIVE_CLIENT_WITHOUT_CONTRACT"
-  | "INACTIVE_WITH_OPEN_CHARGE" | "INACTIVE_PAID_IN_MONTH" | "DUE_DAY_MISMATCH"
+  | "INACTIVE_WITH_OPEN_CHARGE" | "INACTIVE_PAID_IN_MONTH" | "DUE_DAY_MISMATCH" | "RENEWAL_SOON" | "ADJUSTMENT_SOON"
   | "ACTIVE_WITHOUT_CHARGE" | "INVALID_PHONE" | "ASAAS_CHARGE_WITHOUT_CONTRACT";
 interface QueueInconsistency {
   kind: InconsistencyKind | string; label?: string | null; detail?: string | null;
@@ -211,6 +222,16 @@ const INCONSISTENCY_FALLBACK: Record<string, { label: string; detail: string; ne
     label: "Telefone inválido",
     detail: "WhatsApp ausente ou inválido: a régua não alcança este cliente.",
     next: "Corrigir o WhatsApp do contato antes de enviar aviso",
+  },
+  RENEWAL_SOON: {
+    label: "Renovação próxima",
+    detail: "Contrato perto da renovação. Conferir com o cliente antes.",
+    next: "Confirmar renovação com o cliente",
+  },
+  ADJUSTMENT_SOON: {
+    label: "Reajuste anual próximo",
+    detail: "Reajuste anual perto. O valor no Asaas não muda sozinho.",
+    next: "Combinar o reajuste e ajustar manualmente no Asaas",
   },
   DUE_DAY_MISMATCH: {
     label: "Vencimento diferente do dia combinado",
@@ -431,7 +452,7 @@ function DashboardTab({ hideValues }: { hideValues: boolean }) {
 
 type StatusScope = "active" | "inactive" | "all";
 type SectionKey = keyof QueueData["sections"];
-type ModalKind = "send" | "pauseNotice" | "pauseClient" | "cash" | "inactive" | "reactivate" | "launch" | "dueDay";
+type ModalKind = "send" | "pauseNotice" | "pauseClient" | "cash" | "inactive" | "reactivate" | "launch" | "dueDay" | "terms";
 interface ModalState { kind: ModalKind; client: ClientGroup; notice?: QueueNotice; contract?: QueueContract }
 
 const SECTIONS: { key: SectionKey; label: string; desc: string; head: string; badge: string }[] = [
@@ -484,6 +505,7 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
   const [reason, setReason] = useState("");
   const [dateField, setDateField] = useState(todayISO());
   const [valueField, setValueField] = useState("");
+  const [termsForm, setTermsForm] = useState({ startsAt: "", termMonths: "6", autoRenew: true, renewalAt: "", nextAdjustmentAt: "", adjustmentIndex: "IPCA", adjustmentFloorPercent: "", lastAdjustmentAt: "", listValue: "" });
   const [contractField, setContractField] = useState("");
   const [entryField, setEntryField] = useState("");
 
@@ -557,6 +579,20 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
       setEntryField(open[0]?.id ?? "");
       setValueField(open[0] ? String(open[0].value) : "");
     }
+    if (m.kind === "terms" && m.contract) {
+      const s = m.contract.schedule;
+      setTermsForm({
+        startsAt: m.contract.startsAt ?? "",
+        termMonths: String(s?.termMonths ?? 6),
+        autoRenew: s?.autoRenew ?? true,
+        renewalAt: s?.renewalAt ?? "",
+        nextAdjustmentAt: s?.nextAdjustmentAt ?? "",
+        adjustmentIndex: s?.adjustmentIndex ?? "IPCA",
+        adjustmentFloorPercent: s?.adjustmentFloorPercent != null ? String(s.adjustmentFloorPercent) : "",
+        lastAdjustmentAt: s?.lastAdjustmentAt ?? "",
+        listValue: s?.listValue != null ? String(s.listValue) : "",
+      });
+    }
     if (m.kind === "dueDay") {
       setValueField(m.contract?.dueDay ? String(m.contract.dueDay) : "");
     }
@@ -614,6 +650,22 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
         setFeedback({ type: "ok", msg: day
           ? `Vencimento de ${client.clientName} combinado para o dia ${day}. Em fevereiro cai no último dia do mês e em março volta ao dia ${day}. Ajuste também a assinatura no Asaas para as próximas cobranças.`
           : `Dia de vencimento de ${client.clientName} limpo.` });
+      } else if (kind === "terms") {
+        if (!contract) throw new Error("Escolha o contrato.");
+        const termMonths = parseInt(termsForm.termMonths, 10);
+        if (!Number.isInteger(termMonths) || termMonths < 1 || termMonths > 60) throw new Error("Informe o prazo em meses, de 1 a 60.");
+        await api.patch(`/financial/contracts/${contract.id}/terms`, {
+          startsAt: termsForm.startsAt || null,
+          termMonths,
+          autoRenew: termsForm.autoRenew,
+          renewalAt: termsForm.renewalAt || (termsForm.startsAt ? undefined : null),
+          nextAdjustmentAt: termsForm.nextAdjustmentAt || (termsForm.startsAt ? undefined : null),
+          adjustmentIndex: termsForm.adjustmentIndex || "IPCA",
+          adjustmentFloorPercent: termsForm.adjustmentFloorPercent.trim() === "" ? null : parseFloat(termsForm.adjustmentFloorPercent.replace(",", ".")),
+          lastAdjustmentAt: termsForm.lastAdjustmentAt || null,
+          listValue: termsForm.listValue.trim() === "" ? null : parseFloat(termsForm.listValue.replace(",", ".")),
+        });
+        setFeedback({ type: "ok", msg: `Prazo e reajuste de ${client.clientName} salvos. Nenhum valor foi alterado no Asaas.` });
       } else if (kind === "launch") {
         if (!contractField) throw new Error("Escolha o contrato da cobrança.");
         if (!value || value <= 0) throw new Error("Informe o valor da cobrança.");
@@ -894,11 +946,20 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                       {ct.dueDay ? `vence dia ${ct.dueDay}${ct.expectedDueDate ? ` (neste mês, ${fmtDue(ct.expectedDueDate)})` : ""}` : "sem dia de vencimento definido"}
                     </span>
                     {!ct.active && ct.inactiveAt && <span className="text-xs text-muted-foreground">desde {fmtDue(ct.inactiveAt)}{ct.inactiveReason ? `: ${ct.inactiveReason}` : ""}</span>}
+                    {ct.schedule && (
+                      <span className="text-xs text-muted-foreground">
+                        {ct.schedule.missingDates
+                          ? "renovação/reajuste: sem data, completar"
+                          : `renova ${fmtDue(ct.schedule.renewalAt)}${ct.schedule.autoRenew ? " (automática)" : ""} · reajuste ${fmtDue(ct.schedule.nextAdjustmentAt)} por ${ct.schedule.adjustmentIndex}${ct.schedule.adjustmentFloorPercent != null ? `, piso ${ct.schedule.adjustmentFloorPercent}%` : ""}${ct.schedule.estimatedValue != null ? `, estimado ${money(ct.schedule.estimatedValue, hideValues)}` : ""}`}
+                        {ct.schedule.listValue != null && ` · tabela ${money(ct.schedule.listValue, hideValues)}`}
+                      </span>
+                    )}
                     <span className="ml-auto flex gap-2">
                       {canChargeOrRegua && ct.active && !ct.billingPaused && (
                         <button onClick={() => openModal({ kind: "pauseClient", client: c, contract: ct })} className="text-xs text-amber-700 hover:underline">Pausar</button>
                       )}
                       <button onClick={() => openModal({ kind: "dueDay", client: c, contract: ct })} className="text-xs text-violet-700 hover:underline">Dia de vencimento</button>
+                      <button onClick={() => openModal({ kind: "terms", client: c, contract: ct })} className="text-xs text-violet-700 hover:underline">Prazo e reajuste</button>
                       {ct.active
                         ? <button onClick={() => openModal({ kind: "inactive", client: c, contract: ct })} className="text-xs text-muted-foreground hover:underline">Inativar</button>
                         : <button onClick={() => openModal({ kind: "reactivate", client: c, contract: ct })} className="text-xs text-green-700 hover:underline">Reativar</button>}
@@ -1000,7 +1061,7 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
   const modalTitle: Record<ModalKind, string> = {
     send: "Enviar aviso aprovado", pauseNotice: "Pausar aviso", pauseClient: "Pausar régua",
     cash: "Baixa em dinheiro", inactive: "Marcar como inativo", reactivate: "Reativar cliente",
-    launch: "Lançar cobrança", dueDay: "Dia de vencimento",
+    launch: "Lançar cobrança", dueDay: "Dia de vencimento", terms: "Prazo, renovação e reajuste",
   };
 
   return (
@@ -1334,6 +1395,54 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                   </div>
                 </>
               )}
+              {modal.kind === "terms" && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Assinatura geralmente de 6 meses, reajuste a cada 12 meses. Informando o início,
+                    a renovação e o próximo reajuste são calculados se ficarem vazios.
+                    Contrato antigo sem início conhecido: deixe sem data até confirmar.
+                    Nada aqui altera o valor no Asaas.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="fin-terms-start" className="text-xs text-muted-foreground block mb-1">Início do contrato</label>
+                      <input id="fin-terms-start" type="date" value={termsForm.startsAt} onChange={(e) => setTermsForm((f) => ({ ...f, startsAt: e.target.value }))} className={`${inputCls} w-full`} />
+                    </div>
+                    <div>
+                      <label htmlFor="fin-terms-months" className="text-xs text-muted-foreground block mb-1">Prazo (meses)</label>
+                      <input id="fin-terms-months" type="number" min="1" max="60" value={termsForm.termMonths} onChange={(e) => setTermsForm((f) => ({ ...f, termMonths: e.target.value }))} className={`${inputCls} w-full`} />
+                    </div>
+                    <div>
+                      <label htmlFor="fin-terms-renewal" className="text-xs text-muted-foreground block mb-1">Renovação (vazio calcula)</label>
+                      <input id="fin-terms-renewal" type="date" value={termsForm.renewalAt} onChange={(e) => setTermsForm((f) => ({ ...f, renewalAt: e.target.value }))} className={`${inputCls} w-full`} />
+                    </div>
+                    <div>
+                      <label htmlFor="fin-terms-adjust" className="text-xs text-muted-foreground block mb-1">Próximo reajuste (vazio calcula)</label>
+                      <input id="fin-terms-adjust" type="date" value={termsForm.nextAdjustmentAt} onChange={(e) => setTermsForm((f) => ({ ...f, nextAdjustmentAt: e.target.value }))} className={`${inputCls} w-full`} />
+                    </div>
+                    <div>
+                      <label htmlFor="fin-terms-index" className="text-xs text-muted-foreground block mb-1">Índice</label>
+                      <input id="fin-terms-index" value={termsForm.adjustmentIndex} onChange={(e) => setTermsForm((f) => ({ ...f, adjustmentIndex: e.target.value }))} className={`${inputCls} w-full`} />
+                    </div>
+                    <div>
+                      <label htmlFor="fin-terms-floor" className="text-xs text-muted-foreground block mb-1">Piso do reajuste (%)</label>
+                      <input id="fin-terms-floor" type="number" min="0" max="100" step="0.1" value={termsForm.adjustmentFloorPercent} onChange={(e) => setTermsForm((f) => ({ ...f, adjustmentFloorPercent: e.target.value }))} placeholder="Ex: 5" className={`${inputCls} w-full`} />
+                    </div>
+                    <div>
+                      <label htmlFor="fin-terms-last" className="text-xs text-muted-foreground block mb-1">Último reajuste</label>
+                      <input id="fin-terms-last" type="date" value={termsForm.lastAdjustmentAt} onChange={(e) => setTermsForm((f) => ({ ...f, lastAdjustmentAt: e.target.value }))} className={`${inputCls} w-full`} />
+                    </div>
+                    <div>
+                      <label htmlFor="fin-terms-list" className="text-xs text-muted-foreground block mb-1">Valor de tabela (R$)</label>
+                      <input id="fin-terms-list" type="number" min="0" step="0.01" value={termsForm.listValue} onChange={(e) => setTermsForm((f) => ({ ...f, listValue: e.target.value }))} className={`${inputCls} w-full`} />
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm text-foreground">
+                    <input type="checkbox" checked={termsForm.autoRenew} onChange={(e) => setTermsForm((f) => ({ ...f, autoRenew: e.target.checked }))} />
+                    Renovação automática
+                  </label>
+                </>
+              )}
               {modal.kind === "launch" && (
                 <>
                   <div>
@@ -1376,7 +1485,8 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                   modal.kind === "inactive" ? "Marcar inativo" :
                   modal.kind === "reactivate" ? "Reativar" :
                   modal.kind === "launch" ? "Lançar" :
-                  modal.kind === "dueDay" ? "Salvar dia" : "Pausar"}
+                  modal.kind === "dueDay" ? "Salvar dia" :
+                  modal.kind === "terms" ? "Salvar prazo" : "Pausar"}
               </button>
             </div>
           </div>

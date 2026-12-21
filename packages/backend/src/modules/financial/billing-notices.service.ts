@@ -20,6 +20,8 @@ import {
   addDays,
   brDigits,
   classifyLifecycle,
+  addMonthsYmd,
+  contractSchedule,
   clientKeyOf,
   contractEligibleForBilling,
   contractMatchesContact,
@@ -192,6 +194,14 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
         cancelledAt: c.cancelledAt,
         cancellationReason: c.cancellationReason,
         dueDay: c.dueDay,
+        termMonths: c.termMonths,
+        autoRenew: c.autoRenew,
+        renewalAt: c.renewalAt,
+        nextAdjustmentAt: c.nextAdjustmentAt,
+        adjustmentIndex: c.adjustmentIndex,
+        adjustmentFloorPercent: c.adjustmentFloorPercent,
+        lastAdjustmentAt: c.lastAdjustmentAt,
+        listValue: c.listValue,
       })),
       entries: [...entries, ...orphanAsaas],
       notices,
@@ -672,6 +682,8 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
       inactiveAt: (c.inactiveAt ?? c.cancelledAt)?.toISOString() ?? null,
       inactiveReason: c.inactiveReason ?? c.cancellationReason,
       dueDay: c.dueDay ?? null,
+      startsAt: dateToYmd(c.startsAt),
+      schedule: contractSchedule(c, todayFortaleza(new Date())),
     };
   }
 
@@ -684,6 +696,71 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
     const contract = await this.prisma.contract.findFirst({ where: { id: contractId, tenantId } });
     if (!contract) throw new NotFoundException('Contrato não encontrado.');
     const updated = await this.prisma.contract.update({ where: { id: contractId }, data: { dueDay } });
+    return this.contractSummary(updated);
+  }
+
+  /**
+   * Prazo, renovação e reajuste anual do contrato. Informando início e prazo,
+   * renovação e próximo reajuste (12 meses) são calculados se não vierem
+   * prontos. Contrato antigo sem início conhecido fica sem data até completar.
+   * Nada aqui altera valor no Asaas.
+   */
+  async setContractTerms(
+    tenantId: string,
+    contractId: string,
+    body: {
+      startsAt?: string | null;
+      termMonths?: number;
+      autoRenew?: boolean;
+      renewalAt?: string | null;
+      nextAdjustmentAt?: string | null;
+      adjustmentIndex?: string;
+      adjustmentFloorPercent?: number | null;
+      lastAdjustmentAt?: string | null;
+      listValue?: number | null;
+    },
+  ) {
+    const contract = await this.prisma.contract.findFirst({ where: { id: contractId, tenantId } });
+    if (!contract) throw new NotFoundException('Contrato não encontrado.');
+    const termMonths = body?.termMonths ?? contract.termMonths ?? 6;
+    if (!Number.isInteger(termMonths) || termMonths < 1 || termMonths > 60) {
+      throw new BadRequestException('termMonths precisa ser um inteiro de 1 a 60.');
+    }
+    const floor = body?.adjustmentFloorPercent;
+    if (floor !== undefined && floor !== null && (!Number.isFinite(floor) || floor < 0 || floor > 100)) {
+      throw new BadRequestException('adjustmentFloorPercent precisa estar entre 0 e 100, ou null.');
+    }
+    if (body?.listValue !== undefined && body.listValue !== null && (!Number.isFinite(body.listValue) || body.listValue < 0)) {
+      throw new BadRequestException('listValue precisa ser um valor válido, ou null.');
+    }
+    const day = (v: string | null | undefined, field: string) => {
+      if (v === undefined) return undefined;
+      if (v === null || v === '') return null;
+      const ymd = dateToYmd(v);
+      if (!ymd || !isYmd(ymd)) throw new BadRequestException(`${field} precisa ser uma data válida.`);
+      return ymd;
+    };
+    const startsAt = day(body?.startsAt, 'startsAt');
+    let renewalAt = day(body?.renewalAt, 'renewalAt');
+    let nextAdjustmentAt = day(body?.nextAdjustmentAt, 'nextAdjustmentAt');
+    if (startsAt && renewalAt === undefined) renewalAt = addMonthsYmd(startsAt, termMonths);
+    if (startsAt && nextAdjustmentAt === undefined) nextAdjustmentAt = addMonthsYmd(startsAt, 12);
+    const updated = await this.prisma.contract.update({
+      where: { id: contractId },
+      data: {
+        ...(startsAt ? { startsAt: ymdToDate(startsAt) } : {}),
+        termMonths,
+        ...(body?.autoRenew !== undefined ? { autoRenew: !!body.autoRenew } : {}),
+        ...(renewalAt !== undefined ? { renewalAt: renewalAt ? ymdToDate(renewalAt) : null } : {}),
+        ...(nextAdjustmentAt !== undefined ? { nextAdjustmentAt: nextAdjustmentAt ? ymdToDate(nextAdjustmentAt) : null } : {}),
+        ...(body?.adjustmentIndex ? { adjustmentIndex: body.adjustmentIndex.trim().slice(0, 30) } : {}),
+        ...(floor !== undefined ? { adjustmentFloorPercent: floor } : {}),
+        ...(body?.lastAdjustmentAt !== undefined
+          ? { lastAdjustmentAt: day(body.lastAdjustmentAt, 'lastAdjustmentAt') ? ymdToDate(day(body.lastAdjustmentAt, 'lastAdjustmentAt')!) : null }
+          : {}),
+        ...(body?.listValue !== undefined ? { listValue: body.listValue } : {}),
+      },
+    });
     return this.contractSummary(updated);
   }
 

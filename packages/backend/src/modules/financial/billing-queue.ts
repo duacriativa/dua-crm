@@ -8,6 +8,7 @@ import {
   addDays,
   clientKeyOf,
   contractCountsInMonth,
+  contractSchedule,
   contractEligibleForBilling,
   currentStage,
   dateToYmd,
@@ -57,6 +58,14 @@ export interface QueueContract {
   cancelledAt: Date | string | null;
   cancellationReason: string | null;
   dueDay?: number | null;
+  termMonths?: number | null;
+  autoRenew?: boolean | null;
+  renewalAt?: Date | string | null;
+  nextAdjustmentAt?: Date | string | null;
+  adjustmentIndex?: string | null;
+  adjustmentFloorPercent?: number | null;
+  lastAdjustmentAt?: Date | string | null;
+  listValue?: number | null;
 }
 
 export interface QueueEntry {
@@ -559,6 +568,24 @@ export function buildQueue(input: {
           });
         }
       }
+      // Renovação e reajuste anual: alerta 60, 30 e 7 dias antes, sem mexer no Asaas.
+      for (const c of activeContracts) {
+        const s = contractSchedule(c, today);
+        if (s.renewalAlert) {
+          inconsistencies.push({
+            kind: 'RENEWAL_SOON',
+            label: `Renovação em ${s.renewalDays} dia(s)`,
+            detail: `Contrato ${c.serviceType} renova em ${formatDateBR(s.renewalAt!)} (prazo de ${s.termMonths} meses${s.autoRenew ? ', renovação automática' : ', sem renovação automática'}). Conferir com o cliente antes.`,
+          });
+        }
+        if (s.adjustmentAlert) {
+          inconsistencies.push({
+            kind: 'ADJUSTMENT_SOON',
+            label: `Reajuste anual em ${s.adjustmentDays} dia(s)`,
+            detail: `Reajuste em ${formatDateBR(s.nextAdjustmentAt!)} por ${s.adjustmentIndex}${s.adjustmentFloorPercent !== null ? ` com piso de ${s.adjustmentFloorPercent}%` : ''}: de ${formatBRL(s.currentValue)}${s.estimatedValue !== null ? ` para cerca de ${formatBRL(s.estimatedValue)} pelo piso` : ''}. Valor no Asaas não muda sozinho, ajustar manualmente após combinar.`,
+          });
+        }
+      }
       if (orphanAsaas.length) {
         const first = orphanAsaas[0];
         inconsistencies.push({
@@ -772,6 +799,8 @@ export function buildQueue(input: {
           inactiveReason: c.inactiveReason ?? c.cancellationReason,
           dueDay: c.dueDay ?? null,
           expectedDueDate: dueDateForMonth(month, c.dueDay),
+          startsAt: dateToYmd(c.startsAt),
+          schedule: contractSchedule(c, today),
         })),
         // Mês atual + abertas de meses anteriores; pago do mês anterior só serve
         // para detectar cliente ativo sem cobrança nos dois meses.

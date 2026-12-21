@@ -34,6 +34,9 @@ interface Contract {
   startsAt: string;
   endsAt?: string;
   dueDay?: number | null;
+  termMonths?: number; autoRenew?: boolean; renewalAt?: string | null;
+  nextAdjustmentAt?: string | null; adjustmentIndex?: string;
+  adjustmentFloorPercent?: number | null; lastAdjustmentAt?: string | null; listValue?: number | null;
   notes?: string;
   cancellationReason?: string;
   cancelledAt?: string;
@@ -116,6 +119,14 @@ function ClientCard({ c, onCancel }: { c: Contract; onCancel: (c: Contract) => v
               <span className="block text-muted-foreground/60 mb-0.5">Vencimento</span>
               <span className="font-medium text-foreground/80">{c.dueDay ? `dia ${c.dueDay} (fevereiro no último dia)` : "não definido, editar no Financeiro"}</span>
             </div>
+            <div>
+              <span className="block text-muted-foreground/60 mb-0.5">Renovação e reajuste</span>
+              <span className="font-medium text-foreground/80">
+                {c.renewalAt || c.nextAdjustmentAt
+                  ? `renova ${c.renewalAt ? new Date(c.renewalAt).toLocaleDateString("pt-BR") : "sem data"}${c.autoRenew ? " (automática)" : ""} · reajuste ${c.nextAdjustmentAt ? new Date(c.nextAdjustmentAt).toLocaleDateString("pt-BR") : "sem data"} por ${c.adjustmentIndex || "IPCA"}${c.adjustmentFloorPercent != null ? `, piso ${c.adjustmentFloorPercent}%` : ""}`
+                  : "sem data, completar no Financeiro"}
+              </span>
+            </div>
             {c.installments > 1 && (
               <div>
                 <span className="block text-muted-foreground/60 mb-0.5">Parcelas</span>
@@ -163,7 +174,7 @@ export default function ContratosPage() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
     clientName: "", serviceType: "SOCIAL_MEDIA", monthlyValue: "",
-    totalValue: "", installments: "1", signedAt: "", startsAt: "", endsAt: "", dueDay: "",
+    totalValue: "", installments: "1", signedAt: "", startsAt: "", endsAt: "", dueDay: "", termMonths: "6", autoRenew: true, adjustmentIndex: "IPCA", adjustmentFloorPercent: "", listValue: "",
     notes: "", clicksignDocId: "",
   });
   const [saving, setSaving] = useState(false);
@@ -190,10 +201,15 @@ export default function ContratosPage() {
         totalValue: parseFloat(form.totalValue || form.monthlyValue),
         installments: parseInt(form.installments),
         dueDay: form.dueDay ? parseInt(form.dueDay) : undefined,
+        termMonths: form.termMonths ? parseInt(form.termMonths) : 6,
+        autoRenew: form.autoRenew,
+        adjustmentIndex: form.adjustmentIndex || "IPCA",
+        adjustmentFloorPercent: form.adjustmentFloorPercent ? parseFloat(form.adjustmentFloorPercent) : undefined,
+        listValue: form.listValue ? parseFloat(form.listValue) : undefined,
         endsAt: form.endsAt || undefined,
       });
       setShowForm(false);
-      setForm({ clientName: "", serviceType: "SOCIAL_MEDIA", monthlyValue: "", totalValue: "", installments: "1", signedAt: "", startsAt: "", endsAt: "", dueDay: "", notes: "", clicksignDocId: "" });
+      setForm({ clientName: "", serviceType: "SOCIAL_MEDIA", monthlyValue: "", totalValue: "", installments: "1", signedAt: "", startsAt: "", endsAt: "", dueDay: "", termMonths: "6", autoRenew: true, adjustmentIndex: "IPCA", adjustmentFloorPercent: "", listValue: "", notes: "", clicksignDocId: "" });
       load();
     } catch { } finally { setSaving(false); }
   };
@@ -296,6 +312,26 @@ export default function ContratosPage() {
               <label className="block text-xs text-muted-foreground mb-1">Dia de vencimento (1 a 31)</label>
               <input type="number" min="1" max="31" className="w-full border border-border bg-background text-foreground rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30" value={form.dueDay} onChange={e => setForm(p => ({ ...p, dueDay: e.target.value }))} placeholder="Ex: 30 (fevereiro cai no último dia)" />
             </div>
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Prazo (meses)</label>
+              <input type="number" min="1" max="60" className="w-full border border-border bg-background text-foreground rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30" value={form.termMonths} onChange={e => setForm(p => ({ ...p, termMonths: e.target.value }))} />
+            </div>
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Índice de reajuste</label>
+              <input className="w-full border border-border bg-background text-foreground rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30" value={form.adjustmentIndex} onChange={e => setForm(p => ({ ...p, adjustmentIndex: e.target.value }))} />
+            </div>
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Piso do reajuste (%)</label>
+              <input type="number" min="0" max="100" step="0.1" className="w-full border border-border bg-background text-foreground rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30" value={form.adjustmentFloorPercent} onChange={e => setForm(p => ({ ...p, adjustmentFloorPercent: e.target.value }))} placeholder="Ex: 5" />
+            </div>
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Valor de tabela (R$)</label>
+              <input type="number" min="0" step="0.01" className="w-full border border-border bg-background text-foreground rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30" value={form.listValue} onChange={e => setForm(p => ({ ...p, listValue: e.target.value }))} />
+            </div>
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <input type="checkbox" checked={form.autoRenew} onChange={e => setForm(p => ({ ...p, autoRenew: e.target.checked }))} />
+              Renovação automática
+            </label>
             <div>
               <label className="block text-xs text-muted-foreground mb-1">Fim (vazio = recorrente)</label>
               <input type="date" className="w-full border border-border bg-background text-foreground rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30" value={form.endsAt} onChange={e => setForm(p => ({ ...p, endsAt: e.target.value }))} />

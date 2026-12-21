@@ -528,6 +528,16 @@ model Contract {
   // Dia de vencimento combinado (1-31). Fevereiro cai no último dia do mês e
   // março volta ao dia combinado (ex.: 30 -> 28/02 -> 30/03). Null = ainda não definido.
   dueDay          Int?
+  // Assinatura, renovação e reajuste anual. Datas nulas em contrato antigo =
+  // sem data conhecida, para completar na tela. Nada aqui altera valor no Asaas.
+  termMonths            Int      @default(6)
+  autoRenew             Boolean  @default(true)
+  renewalAt             DateTime?
+  nextAdjustmentAt      DateTime?
+  adjustmentIndex       String   @default("IPCA")
+  adjustmentFloorPercent Float?
+  lastAdjustmentAt      DateTime?
+  listValue             Float?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 

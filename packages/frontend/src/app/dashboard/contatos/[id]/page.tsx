@@ -718,6 +718,13 @@ interface SummaryContract {
   status?: string; active?: boolean; linked?: boolean; billingPaused?: boolean;
   signedAt?: string | null; startsAt?: string | null;
   inactiveAt?: string | null; inactiveReason?: string | null; dueDay?: number | null;
+  schedule?: {
+    termMonths: number; autoRenew: boolean; renewalAt: string | null;
+    nextAdjustmentAt: string | null; adjustmentIndex: string;
+    adjustmentFloorPercent: number | null; lastAdjustmentAt: string | null;
+    listValue: number | null; currentValue: number; estimatedValue: number | null;
+    renewalDays: number | null; adjustmentDays: number | null; missingDates: boolean;
+  } | null;
 }
 interface SummaryEntry {
   id: string; description?: string | null; value?: number; status?: string;
@@ -918,6 +925,13 @@ function ClientSummaryCard({ contact, summary, state, briefings, onReload, onCon
                   : contracts.length ? "sem contrato ativo" : "nenhum contrato"}
               </p>
               {monthlyTotal > 0 && <p className="text-xs text-muted-foreground">{fmtVal(monthlyTotal)}/mês</p>}
+              {contracts.length > 0 && (activeContracts[0]?.schedule || contracts[0]?.schedule) && (
+                <p className="text-xs text-muted-foreground">
+                  {(() => { const s = (activeContracts[0]?.schedule ?? contracts[0]?.schedule)!; return s.missingDates
+                    ? "renovação/reajuste: sem data, completar no Financeiro"
+                    : `renova ${fmtDueC(s.renewalAt)}${s.autoRenew ? " (automática)" : ""} · reajuste ${fmtDueC(s.nextAdjustmentAt)} por ${s.adjustmentIndex}${s.adjustmentFloorPercent != null ? `, piso ${s.adjustmentFloorPercent}%` : ""}${s.estimatedValue != null ? `, estimado ${fmtVal(s.estimatedValue)}` : ""}${s.listValue != null ? ` · tabela ${fmtVal(s.listValue)}` : ""}`; })()}
+                </p>
+              )}
               {contracts.length > 0 && (
                 <p className="text-xs text-muted-foreground">
                   {activeContracts[0]?.dueDay || contracts[0]?.dueDay

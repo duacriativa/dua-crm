@@ -79,6 +79,64 @@ export function dueDateForMonth(month: string, dueDay: number | null | undefined
   return `${month}-${String(Math.min(day, lastDayOfMonth(month))).padStart(2, '0')}`;
 }
 
+/** Soma meses a um dia civil, prendendo no último dia do mês destino. */
+export function addMonthsYmd(ymd: string, months: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  const month = `${ny}-${String(nm).padStart(2, '0')}`;
+  return `${month}-${String(Math.min(d, lastDayOfMonth(month))).padStart(2, '0')}`;
+}
+
+export interface ContractScheduleInput {
+  startsAt?: Date | string | null;
+  termMonths?: number | null;
+  autoRenew?: boolean | null;
+  renewalAt?: Date | string | null;
+  nextAdjustmentAt?: Date | string | null;
+  adjustmentIndex?: string | null;
+  adjustmentFloorPercent?: number | null;
+  lastAdjustmentAt?: Date | string | null;
+  listValue?: number | null;
+  monthlyValue: number;
+}
+
+/**
+ * Renovação e reajuste do contrato. Data só existe se foi gravada: contrato
+ * antigo sem início conhecido fica "sem data" para completar na tela, nunca
+ * com data inventada. Estimativa usa só o piso percentual configurado, pois o
+ * IPCA do período ainda não é conhecido. Nada aqui altera valor no Asaas.
+ */
+export function contractSchedule(c: ContractScheduleInput, today: string) {
+  const renewalAt = dateToYmd(c.renewalAt ?? null);
+  const nextAdjustmentAt = dateToYmd(c.nextAdjustmentAt ?? null);
+  const daysTo = (ymd: string | null) =>
+    ymd ? Math.round((ymdToDate(ymd).getTime() - ymdToDate(today).getTime()) / 86400000) : null;
+  const alertLevel = (days: number | null) =>
+    days === null || days < 0 ? null : days <= 7 ? 7 : days <= 30 ? 30 : days <= 60 ? 60 : null;
+  const renewalDays = daysTo(renewalAt);
+  const adjustmentDays = daysTo(nextAdjustmentAt);
+  const floor = c.adjustmentFloorPercent ?? null;
+  return {
+    termMonths: c.termMonths ?? 6,
+    autoRenew: c.autoRenew ?? true,
+    renewalAt,
+    nextAdjustmentAt,
+    adjustmentIndex: c.adjustmentIndex ?? 'IPCA',
+    adjustmentFloorPercent: floor,
+    lastAdjustmentAt: dateToYmd(c.lastAdjustmentAt ?? null),
+    listValue: c.listValue ?? null,
+    currentValue: round2(c.monthlyValue),
+    estimatedValue: floor !== null ? round2(c.monthlyValue * (1 + floor / 100)) : null,
+    renewalDays,
+    adjustmentDays,
+    renewalAlert: alertLevel(renewalDays),
+    adjustmentAlert: alertLevel(adjustmentDays),
+    missingDates: !renewalAt || !nextAdjustmentAt,
+  };
+}
+
 export function monthBounds(month: string): { start: string; end: string; nextStart: string } {
   const [y, m] = month.split('-').map(Number);
   const start = `${month}-01`;
