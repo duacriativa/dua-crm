@@ -140,7 +140,8 @@ interface QueueNotice {
 type InconsistencyKind =
   | "CONTRACT_WITHOUT_CLIENT" | "ACTIVE_CLIENT_WITHOUT_CONTRACT"
   | "INACTIVE_WITH_OPEN_CHARGE" | "INACTIVE_PAID_IN_MONTH" | "DUE_DAY_MISMATCH" | "RENEWAL_SOON" | "ADJUSTMENT_SOON"
-  | "ACTIVE_WITHOUT_CHARGE" | "INVALID_PHONE" | "ASAAS_CHARGE_WITHOUT_CONTRACT" | "CONTRACT_MISSING_DATES";
+  | "ACTIVE_WITHOUT_CHARGE" | "INVALID_PHONE" | "ASAAS_CHARGE_WITHOUT_CONTRACT" | "CONTRACT_MISSING_DATES"
+  | "PROFILE_ACTIVE_CONTRACT_INACTIVE";
 interface QueueInconsistency {
   kind: InconsistencyKind | string; label?: string | null; detail?: string | null;
 }
@@ -149,6 +150,7 @@ interface ClientGroup {
   linkCandidates?: { contactId: string; name: string; reason: string }[];
   inconsistencies?: QueueInconsistency[];
   phone?: string | null; email?: string | null; active: boolean;
+  profileId?: string | null; profileStatus?: string | null; contactType?: string | null;
   inactiveAt?: string | null; inactiveReason?: string | null;
   billingPaused?: boolean; billingPauseReason?: string | null;
   services?: string[]; contracts: QueueContract[]; entries: QueueEntry[];
@@ -245,6 +247,11 @@ const INCONSISTENCY_FALLBACK: Record<string, { label: string; detail: string; ne
     label: "Renovação/reajuste sem data",
     detail: "Contrato ativo sem data de renovação ou de reajuste anual gravada.",
     next: "Completar em Prazo e reajuste com a data real de início",
+  },
+  PROFILE_ACTIVE_CONTRACT_INACTIVE: {
+    label: "Cadastro ativo com contrato encerrado",
+    detail: "O contrato está encerrado e o cliente está inativo, mas a ficha do cadastro segue ativa.",
+    next: "Marcar o cadastro como inativo na fila ou reativar o contrato se ele voltou",
   },
   ASAAS_CHARGE_WITHOUT_CONTRACT: {
     label: "Cobrança do Asaas sem contrato",
@@ -460,8 +467,8 @@ function DashboardTab({ hideValues }: { hideValues: boolean }) {
 
 type StatusScope = "active" | "inactive" | "all";
 type SectionKey = keyof QueueData["sections"];
-type ModalKind = "send" | "pauseNotice" | "pauseClient" | "cash" | "inactive" | "reactivate" | "launch" | "dueDay" | "terms" | "linkContact";
-interface ModalState { kind: ModalKind; client: ClientGroup; notice?: QueueNotice; contract?: QueueContract }
+type ModalKind = "send" | "pauseNotice" | "pauseClient" | "cash" | "cancelEntry" | "inactive" | "reactivate" | "launch" | "dueDay" | "terms" | "linkContact";
+interface ModalState { kind: ModalKind; client: ClientGroup; notice?: QueueNotice; contract?: QueueContract; entry?: QueueEntry }
 
 const SECTIONS: { key: SectionKey; label: string; desc: string; head: string; badge: string }[] = [
   { key: "actionToday", label: "Precisa de ação hoje", desc: "Vencidos, vencendo, aviso aguardando aprovação ou cliente que respondeu.", head: "bg-red-50 border-red-100", badge: "bg-red-100 text-red-700" },
@@ -602,6 +609,10 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
     setModalError("");
     setReason("");
     setDateField(todayISO());
+    if (m.kind === "cancelEntry") {
+      setEntryField(m.entry?.id ?? "");
+      setReason("Lançamento velho cancelado");
+    }
     if (m.kind === "cash") {
       const open = m.client.entries.filter(isOpenEntry);
       setEntryField(open[0]?.id ?? "");
@@ -657,6 +668,12 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
         for (const ct of targets)
           await api.patch(`/financial/contracts/${ct.id}/billing-pause`, { paused: true, reason: reason.trim() || null });
         setFeedback({ type: "ok", msg: `Régua pausada para ${client.clientName}. Nenhum aviso novo entra na fila até retomar.` });
+      } else if (kind === "cancelEntry") {
+        const entryId = modal.entry?.id || entryField;
+        if (!entryId) throw new Error("Escolha o lançamento manual para cancelar.");
+        if (!reason.trim()) throw new Error("Informe o motivo do cancelamento.");
+        await api.post(`/financial/entries/${entryId}/cancel`, { reason: reason.trim() });
+        setFeedback({ type: "ok", msg: `Lançamento de ${client.clientName} cancelado sem marcar como recebido. Ele saiu de aberto, vencido, fila e régua, e ficou no histórico.` });
       } else if (kind === "cash") {
         if (!entryField) throw new Error("Escolha a cobrança que foi paga em dinheiro.");
         if (!dateField) throw new Error("Informe a data em que o dinheiro foi recebido.");
@@ -665,15 +682,23 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
         setFeedback({ type: "ok", msg: `Baixa em dinheiro registrada para ${client.clientName} em ${fmtDue(dateField)}. A régua para para essa cobrança.` });
       } else if (kind === "inactive") {
         const targets = contract ? [contract] : client.contracts.filter((ct) => ct.active);
-        if (!targets.length) throw new Error("Este cliente já está inativo.");
+        const hasCadastro = !!(client.contactId || client.profileId);
+        if (!targets.length && !hasCadastro) throw new Error("Este cliente já está inativo e sem cadastro para ajustar.");
         for (const ct of targets)
           await api.patch(`/financial/contracts/${ct.id}/active`, { active: false, inactiveAt: dateField || todayISO(), reason: reason.trim() || null });
-        setFeedback({ type: "ok", msg: `${client.clientName} marcado como inativo. Sai do contratado, da fila e da régua, sem apagar o histórico.` });
+        if (hasCadastro)
+          await api.patch("/financial/client-status", { contactId: client.contactId ?? null, profileId: client.profileId ?? null, active: false, reason: reason.trim() || null });
+        setFeedback({ type: "ok", msg: targets.length
+          ? `${client.clientName} marcado como inativo. Sai do contratado, da fila e da régua, sem apagar o histórico.`
+          : `Cadastro de ${client.clientName} marcado como inativo. Sai das inconsistências de cliente ativo, sem apagar o histórico.` });
       } else if (kind === "reactivate") {
         const targets = contract ? [contract] : client.contracts.filter((ct) => !ct.active);
-        if (!targets.length) throw new Error("Este cliente já está ativo.");
+        const hasCadastro = !!(client.contactId || client.profileId);
+        if (!targets.length && !hasCadastro) throw new Error("Este cliente já está ativo.");
         for (const ct of targets)
           await api.patch(`/financial/contracts/${ct.id}/active`, { active: true, inactiveAt: null, reason: reason.trim() || null });
+        if (hasCadastro)
+          await api.patch("/financial/client-status", { contactId: client.contactId ?? null, profileId: client.profileId ?? null, active: true, reason: reason.trim() || null });
         setFeedback({ type: "ok", msg: `${client.clientName} reativado. Volta para o contratado e para a fila, em modo de aprovação.` });
       } else if (kind === "dueDay") {
         if (!contract) throw new Error("Escolha o contrato.");
@@ -947,17 +972,17 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                   <Link2 className="w-3.5 h-3.5" />Vincular Asaas
                 </button>
               )}
-              {(hasInconsistency(c, "CONTRACT_WITHOUT_CLIENT") || hasInconsistency(c, "ACTIVE_CLIENT_WITHOUT_CONTRACT")) && (
+              {c.contracts.some((ct) => ct.active && !ct.contactId) && (
                 <button onClick={() => openModal({ kind: "linkContact", client: c })} className={`${smallBtn} border-rose-300 text-rose-700 hover:bg-rose-50`}>
                   <Link2 className="w-3.5 h-3.5" />Vincular contrato ao cadastro
                 </button>
               )}
-              {c.active && hasActiveContract && (
+              {(c.active || up(c.profileStatus) === "ACTIVE") && (c.contactId || c.profileId || hasActiveContract) && (
                 <button onClick={() => openModal({ kind: "inactive", client: c })} className={`${smallBtn} border-border text-muted-foreground hover:bg-muted/40`}>
-                  <UserX className="w-3.5 h-3.5" />Marcar inativo
+                  <UserX className="w-3.5 h-3.5" />{hasActiveContract ? "Marcar inativo" : "Marcar cadastro inativo"}
                 </button>
               )}
-              {!c.active && c.contracts.some((ct) => !ct.active) && (
+              {!c.active && up(c.profileStatus) !== "ACTIVE" && (c.contracts.some((ct) => !ct.active) || c.contactId || c.profileId) && (
                 <button onClick={() => openModal({ kind: "reactivate", client: c })} className={`${smallBtn} border-green-300 text-green-700 hover:bg-green-50`}>
                   <UserCheck className="w-3.5 h-3.5" />Reativar cliente
                 </button>
@@ -1023,7 +1048,7 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
             </div>
 
             <div>
-              <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Cobranças do mês</h4>
+              <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Cobranças e histórico</h4>
               <div className="divide-y divide-border rounded-xl border border-border bg-card">
                 {c.entries.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">Nenhuma cobrança lançada neste mês.</p>}
                 {[...c.entries].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).map((e) => (
@@ -1031,16 +1056,27 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                     <span className="text-foreground">{e.description || "Mensalidade"}</span>
                     <span className="text-muted-foreground">vence {fmtDue(e.dueDate)}</span>
                     {payLabel(e) && <span className="text-xs text-muted-foreground">{payLabel(e)}</span>}
-                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${isPaidEntry(e) ? "bg-green-100 text-green-700" : up(e.status) === "OVERDUE" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
+                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${isPaidEntry(e) ? "bg-green-100 text-green-700" : up(e.status) === "CANCELLED" ? "bg-gray-200 text-gray-600" : up(e.status) === "OVERDUE" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
                       {ENTRY_STATUS[up(e.status)] ?? e.status}
                     </span>
                     {e.paidAt && <span className="text-xs text-muted-foreground">pago em {fmtDue(e.paidAt)}</span>}
                     <span className="ml-auto flex items-center gap-3">
                       <span className="font-medium text-foreground">{money(e.value, hideValues)}</span>
-                      {e.invoiceUrl && (
+                      {e.invoiceUrl && up(e.status) !== "CANCELLED" && (
                         <a href={e.invoiceUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs font-medium text-violet-700 hover:underline">
                           Ver fatura <ExternalLink className="w-3 h-3" />
                         </a>
+                      )}
+                      {isOpenEntry(e) && !e.asaasPaymentId && (
+                        <button onClick={() => openModal({ kind: "cancelEntry", client: c, entry: e })}
+                          className="text-xs font-medium text-red-700 hover:underline">
+                          Cancelar lançamento
+                        </button>
+                      )}
+                      {isOpenEntry(e) && e.asaasPaymentId && (
+                        <span className="text-xs text-muted-foreground" title="Cobrança vinculada ao Asaas não é cancelada no CRM. Remova no Asaas, sem notificar o cliente, e sincronize.">
+                          Cancelar só no Asaas
+                        </span>
                       )}
                     </span>
                   </div>
@@ -1113,7 +1149,7 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
 
   const modalTitle: Record<ModalKind, string> = {
     send: "Enviar aviso aprovado", pauseNotice: "Pausar aviso", pauseClient: "Pausar régua",
-    cash: "Baixa em dinheiro", inactive: "Marcar como inativo", reactivate: "Reativar cliente",
+    cash: "Baixa em dinheiro", cancelEntry: "Cancelar lançamento", inactive: "Marcar como inativo", reactivate: "Reativar cliente",
     launch: "Lançar cobrança", dueDay: "Dia de vencimento", terms: "Prazo, renovação e reajuste", linkContact: "Vincular contrato ao cadastro",
   };
 
@@ -1387,6 +1423,21 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                   </div>
                 </>
               )}
+              {modal.kind === "cancelEntry" && modal.entry && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Cancelar o lançamento manual de <strong className="text-foreground">{fmt(modal.entry.value)}</strong>,
+                    vencimento em {fmtDue(modal.entry.dueDate)}, sem marcar como recebido.
+                    Ele sai de aberto, vencido, fila de ação e régua, e fica visível no histórico do cliente.
+                  </p>
+                  <div>
+                    <label htmlFor="fin-cancel-reason" className="text-xs text-muted-foreground block mb-1">Motivo do cancelamento</label>
+                    <input id="fin-cancel-reason" value={reason} onChange={(e) => setReason(e.target.value)}
+                      placeholder="Ex: lançamento velho cancelado" className={`${inputCls} w-full`} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">Cobrança vinculada ao Asaas não entra aqui: ela precisa ser removida no Asaas, sem notificar o cliente.</p>
+                </>
+              )}
               {modal.kind === "cash" && (
                 <>
                   <div>
@@ -1523,7 +1574,8 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
               {modal.kind === "linkContact" && (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    Vínculo assistido: confira o par antes de confirmar. Nada é vinculado automaticamente,
+                    Vínculo assistido: confira o par antes de confirmar. Um cadastro pode receber vários contratos,
+                    como G. Redes e G. Anúncios. Nada é vinculado automaticamente,
                     nenhum valor muda e nenhuma mensagem é enviada.
                     {modal.client.linkCandidates?.length ? <> Sugestão por nome parecido: <strong className="text-foreground">{modal.client.linkCandidates[0].name}</strong> ({modal.client.linkCandidates[0].reason}).</> : null}
                   </p>
@@ -1537,11 +1589,14 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="fin-link-contact" className="text-xs text-muted-foreground block mb-1">Cadastro ativo sem contrato</label>
+                    <label htmlFor="fin-link-contact" className="text-xs text-muted-foreground block mb-1">Cadastro ativo, com ou sem contrato</label>
                     <select id="fin-link-contact" value={contactField} onChange={(e) => setContactField(e.target.value)} className={`${inputCls} w-full`}>
                       <option value="">Escolha o cadastro</option>
-                      {data.clients.filter((cl) => cl.contactId && cl.active && !cl.contracts.some((ct) => ct.active)).map((cl) => (
-                        <option key={cl.contactId} value={cl.contactId ?? ""}>{cl.clientName}{cl.contactName ? ` · ${cl.contactName}` : ""}</option>
+                      {Array.from(new Map(data.clients.filter((cl) => cl.contactId && cl.active).map((cl) => [cl.contactId, cl])).values()).map((cl) => (
+                        <option key={cl.contactId} value={cl.contactId ?? ""}>
+                          {cl.clientName}{cl.contactName ? ` · ${cl.contactName}` : ""}
+                          {cl.contracts.some((ct) => ct.active) ? ` · já tem ${cl.contracts.filter((ct) => ct.active).map((ct) => ct.serviceLabel || ct.serviceType).join(" + ")}` : " · sem contrato ativo"}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -1562,6 +1617,7 @@ function QueueTab({ hideValues }: { hideValues: boolean }) {
                 {busy === "modal" ? "Aguarde..." :
                   modal.kind === "send" ? "Enviar agora" :
                   modal.kind === "cash" ? "Confirmar baixa" :
+                  modal.kind === "cancelEntry" ? "Cancelar lançamento" :
                   modal.kind === "inactive" ? "Marcar inativo" :
                   modal.kind === "reactivate" ? "Reativar" :
                   modal.kind === "launch" ? "Lançar" :

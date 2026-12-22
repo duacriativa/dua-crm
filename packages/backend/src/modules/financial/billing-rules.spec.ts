@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict';
 import {
   BILLING_TEMPLATES,
   addMonthsYmd,
+  cancelledEntryDescription,
   classifyLifecycle,
   contractSchedule,
   contractCountsInMonth,
@@ -17,6 +18,7 @@ import {
   isBusinessDay,
   isNationalHoliday,
   isValidBrPhone,
+  manualEntryCancellationBlock,
   nineAmFortaleza,
   normalizeBrPhone,
   paymentMethodOf,
@@ -223,7 +225,7 @@ test('lifecycle da página do contato e casamento seguro de contrato sem víncul
   assert.equal(classifyLifecycle([]), 'LEAD'); // cobrança avulsa não vira cliente
   // Ficha do cliente também define o lifecycle
   assert.equal(classifyLifecycle([], 'ACTIVE'), 'ACTIVE_CLIENT');
-  assert.equal(classifyLifecycle([{ status: 'FINISHED' }], 'ACTIVE'), 'ACTIVE_CLIENT');
+  assert.equal(classifyLifecycle([{ status: 'FINISHED' }], 'ACTIVE'), 'INACTIVE_CLIENT'); // contrato encerrado manda, ficha duplicada não reativa
   assert.equal(classifyLifecycle([], 'INACTIVE'), 'INACTIVE_CLIENT');
   assert.equal(classifyLifecycle([{ status: 'ACTIVE' }], 'INACTIVE'), 'ACTIVE_CLIENT');
 
@@ -521,4 +523,67 @@ test('fila: resíduo antigo separado do mês, sem lançamento por contrato, sem 
   const eloah = queue.clients.find((c) => c.key === 'asaas:cus-eloah')!;
   assert.equal(eloah.contracts[0].contactId, null);
   assert.deepEqual(eloah.linkCandidates.map((x) => x.contactId), ['ct-eloah']);
+});
+
+
+test('cancelar lançamento velho: só manual pendente, Asaas bloqueado, histórico com motivo', () => {
+  assert.equal(manualEntryCancellationBlock({ status: 'PENDING', asaasPaymentId: null }), null);
+  assert.equal(manualEntryCancellationBlock({ status: 'OVERDUE', asaasPaymentId: null }), null);
+  assert.match(manualEntryCancellationBlock({ status: 'PENDING', asaasPaymentId: 'pay-1' })!, /Remova a cobrança no Asaas, sem notificar/);
+  assert.match(manualEntryCancellationBlock({ status: 'PAID', asaasPaymentId: null })!, /já recebido/);
+  assert.match(manualEntryCancellationBlock({ status: 'CANCELLED', asaasPaymentId: null })!, /já está cancelado/);
+  assert.equal(
+    cancelledEntryDescription('Mensalidade', 'Lançamento velho cancelado', '2026-12-21'),
+    'Mensalidade [Cancelado em 21/12/2026: Lançamento velho cancelado]',
+  );
+});
+
+test('fila: lançamento cancelado fica no histórico e sai de aberto, vencido e ação', () => {
+  const contracts = [
+    contract({ id: 'c-bruna', clientName: 'Santa Exemplo', asaasCustomerId: 'cus-santa', monthlyValue: 2450, dueDay: 24, renewalAt: '2027-06-01', nextAdjustmentAt: '2027-06-01' }),
+    contract({ id: 'c-mandi', clientName: 'Mandi Exemplo', asaasCustomerId: null, contactId: null, contactName: null, contactPhone: null, status: 'FINISHED', inactiveAt: '2026-06-01', monthlyValue: 2500 }),
+  ];
+  const entries = [
+    entry({ id: 'e-dez', contractId: 'c-bruna', asaasCustomerId: 'cus-santa', value: 2450, dueDate: '2026-12-24', clientName: 'Santa Exemplo' }),
+    entry({ id: 'e-mai-cancelada', contractId: 'c-bruna', asaasPaymentId: null, asaasCustomerId: null, invoiceUrl: null, billingType: null, paymentMethod: null, value: 1650, dueDate: '2026-05-25', status: 'CANCELLED', description: 'Mensalidade [Cancelado em 21/12/2026: Lançamento velho cancelado]', clientName: 'Santa Exemplo' }),
+    entry({ id: 'e-mandi-cancelada', contractId: 'c-mandi', asaasPaymentId: null, asaasCustomerId: null, invoiceUrl: null, billingType: null, paymentMethod: null, value: 2500, dueDate: '2026-05-30', status: 'CANCELLED', clientName: 'Mandi Exemplo' }),
+  ];
+  const queue = buildQueue({
+    month: '2026-12', today: '2026-12-21', now: new Date('2026-12-21T15:00:00Z'),
+    statusFilter: 'all', contracts, entries, notices: [],
+  });
+  const santa = queue.clients.find((c) => c.key === 'asaas:cus-santa')!;
+  assert.equal(santa.totals.open, 2450);
+  assert.equal(santa.totals.openOld, 0);
+  assert.equal(santa.totals.overdue, 0);
+  assert.ok(santa.entries.some((e) => e.id === 'e-mai-cancelada' && e.status === 'CANCELLED'));
+  assert.notEqual(santa.urgency, 'OVERDUE'); // ação de hoje só pelo aviso leve de 24/12, não pelo resíduo cancelado
+  assert.equal(queue.cards.openOverdue, 0);
+  assert.equal(queue.cards.inactiveOpenValue, 0);
+});
+
+test('fila: segundo contrato vincula no mesmo cadastro e Pelle duplicada lê inativa', () => {
+  const contracts = [
+    contract({ id: 'c-eloah-redes', clientName: 'ELOAH EXEMPLO', contactId: 'ct-eloah', contactName: 'Responsável Eloah', asaasCustomerId: 'cus-eloah', monthlyValue: 2000, renewalAt: '2027-06-01', nextAdjustmentAt: '2027-06-01' }),
+    contract({ id: 'c-eloah-anuncios', clientName: 'ELOAH EXEMPLO', contactId: null, contactName: null, contactPhone: null, asaasCustomerId: 'cus-eloah-2', serviceType: 'PAID_TRAFFIC', monthlyValue: 1000, renewalAt: '2027-06-01', nextAdjustmentAt: '2027-06-01' }),
+    contract({ id: 'c-pelle', clientName: 'Pelle Exemplo', contactId: 'ct-pelle', contactName: 'Pelle Exemplo', asaasCustomerId: 'cus-pelle', status: 'CANCELLED', cancelledAt: '2026-12-21', cancellationReason: 'Encerramento confirmado', monthlyValue: 2500 }),
+  ];
+  const profiles = [
+    { id: 'p-eloah', contactId: 'ct-eloah', clientStatus: 'ACTIVE', name: 'Responsável Eloah', brand: 'Eloah moda', legalName: null, email: null, phone: '85955554444' },
+    { id: 'p-pelle', contactId: 'ct-pelle', clientStatus: 'ACTIVE', name: 'Pelle Exemplo', brand: 'Pelle Exemplo', legalName: null, email: null, phone: '123' },
+  ];
+  const queue = buildQueue({
+    month: '2026-12', today: '2026-12-21', now: new Date('2026-12-21T15:00:00Z'),
+    statusFilter: 'all', contracts, entries: [], notices: [], profiles,
+  });
+  const anuncios = queue.clients.find((c) => c.contracts.some((ct) => ct.id === 'c-eloah-anuncios'))!;
+  assert.ok(anuncios.linkCandidates.some((x) => x.contactId === 'ct-eloah'), 'cadastro com G. Redes segue candidato para G. Anúncios');
+  assert.equal(anuncios.contracts.find((ct) => ct.id === 'c-eloah-anuncios')!.contactId, null, 'nada vincula sozinho');
+
+  const pelle = queue.clients.find((c) => c.contracts.some((ct) => ct.id === 'c-pelle'))!;
+  assert.equal(pelle.active, false);
+  assert.equal(pelle.profileId, 'p-pelle');
+  assert.equal(pelle.profileStatus, 'ACTIVE');
+  assert.ok(pelle.inconsistencies.some((i) => i.kind === 'PROFILE_ACTIVE_CONTRACT_INACTIVE'));
+  assert.ok(!pelle.inconsistencies.some((i) => i.kind === 'ACTIVE_CLIENT_WITHOUT_CONTRACT'));
 });

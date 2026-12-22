@@ -93,6 +93,21 @@ export class FinancialController {
     return this.billing.setContractActive(req.user.tenantId, id, body);
   }
 
+  /** Marca cadastro inconsistente como inativo ou reativa, mesmo sem contrato ativo. */
+  @Patch('client-status')
+  setClientStatus(
+    @Request() req: any,
+    @Body() body: { contactId?: string | null; profileId?: string | null; active: boolean; reason?: string },
+  ) {
+    return this.billing.setClientProfileActive(req.user.tenantId, body);
+  }
+
+  /** Cancela lançamento manual pendente/vencido, com motivo, sem marcar como recebido. */
+  @Post('entries/:id/cancel')
+  cancelEntry(@Request() req: any, @Param('id') id: string, @Body() body: { reason?: string }) {
+    return this.billing.cancelManualEntry(req.user.tenantId, id, body ?? {});
+  }
+
   /** Baixa em dinheiro: Asaas receiveInCash + ressincroniza; lançamento manual vira PAID/CASH. */
   @Post('entries/:id/cash-receipt')
   cashReceipt(
