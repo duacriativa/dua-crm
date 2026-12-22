@@ -453,7 +453,6 @@ export function buildQueue(input: {
           (g.profile?.clientStatus === 'INACTIVE' ? 'Ficha do cliente inativa' : null));
 
       const entries = [...g.entries]
-        .filter((e) => e.status !== 'CANCELLED')
         .sort((a, b) => (dateToYmd(a.dueDate) ?? '').localeCompare(dateToYmd(b.dueDate) ?? ''));
       const open = entries.filter(openUntilMonthEnd);
       const monthPaid = entries.filter((e) => inMonth(e) && e.status === 'PAID');
@@ -464,7 +463,7 @@ export function buildQueue(input: {
       const openOld = open.filter((e) => (dateToYmd(e.dueDate) ?? '') < monthStart);
       const totals = {
         contracted: round2(g.contracts.filter(counted).reduce((s, c) => s + c.monthlyValue, 0)),
-        billed: round2(entries.filter((e) => inMonth(e) && e.asaasPaymentId).reduce((s, e) => s + e.value, 0)),
+        billed: round2(entries.filter((e) => inMonth(e) && e.asaasPaymentId && e.status !== 'CANCELLED').reduce((s, e) => s + e.value, 0)),
         received: round2(monthPaid.reduce((s, e) => s + e.value, 0)),
         open: round2(open.reduce((s, e) => s + e.value, 0)),
         overdue: round2(open.filter((e) => (dateToYmd(e.dueDate) ?? '') < today).reduce((s, e) => s + e.value, 0)),
@@ -487,7 +486,7 @@ export function buildQueue(input: {
       const missingPhone = active && invalidPhone;
       const missingInvoice = open.some((e) => e.asaasPaymentId && !e.invoiceUrl);
       const orphanAsaas = entries.filter(
-        (e) => e.asaasPaymentId && (!e.contractId || !g.contracts.some((c) => c.id === e.contractId)),
+        (e) => e.status !== 'CANCELLED' && e.asaasPaymentId && (!e.contractId || !g.contracts.some((c) => c.id === e.contractId)),
       );
       const missing =
         (active && (missingLink || missingPhone || missingInvoice || !g.contracts.length)) ||
@@ -522,13 +521,19 @@ export function buildQueue(input: {
       }
       const profileActive = g.profile?.clientStatus === 'ACTIVE';
       const contactClient = !g.profile && g.contact?.type === 'CLIENT';
-      if ((profileActive || contactClient) && !activeContracts.length) {
+      if ((profileActive || contactClient) && !activeContracts.length && g.contracts.length) {
+        // Contrato encerrado manda no status do cliente. Ficha ativa aqui é
+        // divergência de cadastro duplicado, não cliente ativo sem contrato.
+        inconsistencies.push({
+          kind: 'PROFILE_ACTIVE_CONTRACT_INACTIVE',
+          label: 'Cadastro ativo com contrato encerrado',
+          detail: 'O contrato está encerrado e o cliente está inativo, mas a ficha do cadastro segue ativa. Marque o cadastro como inativo na fila ou reative o contrato se ele voltou.',
+        });
+      } else if ((profileActive || contactClient) && !activeContracts.length) {
         inconsistencies.push({
           kind: 'ACTIVE_CLIENT_WITHOUT_CONTRACT',
           label: 'Cliente ativo sem contrato no mês',
-          detail: g.contracts.length
-            ? 'Cadastro ativo, mas o contrato está encerrado. Reativar contrato, criar novo ou inativar o cadastro.'
-            : 'Cadastro ativo sem contrato no Financeiro: fora do contratado, da fila e da régua até cadastrar o contrato.',
+          detail: 'Cadastro ativo sem contrato no Financeiro: fora do contratado, da fila e da régua até cadastrar o contrato ou inativar o cadastro.',
         });
       }
       if (inactiveOpenEntries.length) {
@@ -832,6 +837,9 @@ export function buildQueue(input: {
         phone,
         email,
         active,
+        profileId: g.profile?.id ?? null,
+        profileStatus: g.profile?.clientStatus ?? null,
+        contactType: g.contact?.type ?? null,
         inactiveAt,
         inactiveReason,
         billingPaused,
@@ -861,7 +869,9 @@ export function buildQueue(input: {
         entries: entries
           .filter((e) => {
             const due = dateToYmd(e.dueDate) ?? '';
-            return due <= monthEnd && (due >= monthStart || isOpenEntry(e));
+            // Cancelado antigo continua visível no histórico do cliente, fora
+            // de aberto, vencido, fila de ação e régua.
+            return due <= monthEnd && (due >= monthStart || isOpenEntry(e) || e.status === 'CANCELLED');
           })
           .map(serializeEntry),
         notices: notices.map(serializeNotice),
@@ -875,13 +885,14 @@ export function buildQueue(input: {
       };
     });
 
-  // Vínculo assistido contrato sem cadastro x cadastro ativo sem contrato:
+  // Vínculo assistido contrato sem cadastro x cadastro ativo, com ou sem contrato:
   // sugere por nome parecido, nunca vincula sozinho. Confirmação é humana na UI.
+  const genericTokens = new Set(['exemplo', 'cliente', 'contato', 'loja', 'moda', 'feminina', 'masculina']);
   const tokensOf = (name: string | null | undefined) =>
-    new Set(normalizeName(name ?? '').split(' ').filter((t) => t.length >= 4));
-  const cadastroSemContrato = clients.filter(
-    (c) => c.contactId && !c.contracts.some((ct) => ct.active) && c.active,
-  );
+    new Set(normalizeName(name ?? '').split(' ').filter((t) => t.length >= 4 && !genericTokens.has(t)));
+  // Cadastro ativo pode receber vários contratos: quem já tem G. Redes continua
+  // candidato para vincular o segundo contrato, como G. Anúncios.
+  const cadastroSemContrato = clients.filter((c) => c.contactId && c.active);
   for (const c of clients) {
     if (!c.contracts.some((ct) => ct.active && !ct.contactId)) continue;
     const mine = new Set([...tokensOf(c.clientName), ...tokensOf(c.contactName)]);

@@ -8,6 +8,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import { randomUUID } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AsaasService } from '../asaas/asaas.service';
 import { AsaasSyncService } from './asaas-sync.service';
@@ -23,6 +24,7 @@ import {
   addMonthsYmd,
   contractSchedule,
   clientKeyOf,
+  cancelledEntryDescription,
   contractEligibleForBilling,
   contractMatchesContact,
   currentStage,
@@ -36,6 +38,7 @@ import {
   isOpenEntry,
   isYmd,
   linkVariable,
+  manualEntryCancellationBlock,
   monthBounds,
   nineAmFortaleza,
   normalizeBrPhone,
@@ -132,11 +135,14 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
       this.prisma.financialEntry.findMany({
         where: {
           tenantId,
-          status: { not: 'CANCELLED' },
           dueDate: { lt: ymdToDate(nextStart) },
           // Mês anterior (detectar ativo sem cobrança nos dois meses) + mês atual
           // + cobranças abertas de meses anteriores (fila real de hoje)
-          OR: [{ dueDate: { gte: ymdToDate(prevMonthStart) } }, { status: { in: ['PENDING', 'OVERDUE'] } }],
+          // + canceladas antigas, só para histórico no detalhe do cliente.
+          OR: [
+            { dueDate: { gte: ymdToDate(prevMonthStart) } },
+            { status: { in: ['PENDING', 'OVERDUE', 'CANCELLED'] } },
+          ],
         },
         orderBy: { dueDate: 'asc' },
       }),
@@ -820,6 +826,110 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
     });
     for (const notice of notices) await this.pauseNoticeRow(notice, 'inactive');
     return this.contractSummary(updated);
+  }
+
+  /**
+   * Marca ou reativa o cadastro do cliente na fila, mesmo sem contrato ativo.
+   * A ficha ClientProfile guarda o status; contato sem ficha ganha uma ficha
+   * interna para não apagar o tipo/histórico do contato. Contrato encerrado
+   * continua mandando no status do cliente até alguém reativar o contrato.
+   */
+  async setClientProfileActive(
+    tenantId: string,
+    body: { contactId?: string | null; profileId?: string | null; active: boolean; reason?: string },
+  ) {
+    if (typeof body?.active !== 'boolean') throw new BadRequestException('active precisa ser true ou false.');
+    if (!body.contactId && !body.profileId) throw new BadRequestException('Informe o cadastro para alterar o status.');
+
+    let profile = body.profileId
+      ? await this.prisma.clientProfile.findFirst({ where: { id: body.profileId, tenantId } })
+      : null;
+    if (body.profileId && !profile) throw new NotFoundException('Cadastro do cliente não encontrado.');
+
+    let contact = body.contactId
+      ? await this.prisma.contact.findFirst({ where: { id: body.contactId, tenantId } })
+      : null;
+    if (body.contactId && !contact) throw new NotFoundException('Contato do cliente não encontrado.');
+    if (!profile && contact) {
+      profile = await this.prisma.clientProfile.findFirst({ where: { tenantId, contactId: contact.id } });
+    }
+    if (profile?.contactId && !contact) {
+      contact = await this.prisma.contact.findFirst({ where: { id: profile.contactId, tenantId } });
+    }
+
+    const clientStatus = body.active ? 'ACTIVE' : 'INACTIVE';
+    if (profile) {
+      profile = await this.prisma.clientProfile.update({
+        where: { id: profile.id },
+        data: {
+          clientStatus,
+          notes: body.reason?.trim()
+            ? `${profile.notes ? `${profile.notes}\n` : ''}[${clientStatus === 'INACTIVE' ? 'Inativado' : 'Reativado'} no Financeiro em ${formatDateBR(todayFortaleza())}: ${body.reason.trim()}]`
+            : profile.notes,
+        },
+      });
+    } else if (contact) {
+      profile = await this.prisma.clientProfile.create({
+        data: {
+          tenantId,
+          contactId: contact.id,
+          token: randomUUID(),
+          status: 'COMPLETE',
+          clientStatus,
+          source: 'CRM',
+          name: contact.name,
+          email: contact.email,
+          phone: contact.phone,
+          notes: body.reason?.trim()
+            ? `[${clientStatus === 'INACTIVE' ? 'Inativado' : 'Reativado'} no Financeiro em ${formatDateBR(todayFortaleza())}: ${body.reason.trim()}]`
+            : null,
+        },
+      });
+    }
+
+    if (!body.active && contact) {
+      const notices = await this.prisma.billingNotice.findMany({
+        where: { tenantId, contactId: contact.id, status: { in: ACTIVE_NOTICE_STATUSES } },
+      });
+      for (const notice of notices) await this.pauseNoticeRow(notice, 'inactive');
+    }
+
+    return {
+      ok: true,
+      profileId: profile?.id ?? null,
+      contactId: contact?.id ?? profile?.contactId ?? null,
+      clientStatus,
+    };
+  }
+
+  /**
+   * Cancela lançamento manual velho sem fingir recebimento. Preserva o
+   * lançamento como CANCELLED, com motivo na descrição, e para avisos da régua
+   * que incluíam essa cobrança. Cobrança do Asaas é bloqueada aqui.
+   */
+  async cancelManualEntry(tenantId: string, entryId: string, body: { reason?: string }) {
+    const reason = body?.reason?.trim();
+    if (!reason) throw new BadRequestException('Informe o motivo do cancelamento do lançamento.');
+    const entry = await this.prisma.financialEntry.findFirst({ where: { id: entryId, tenantId } });
+    if (!entry) throw new NotFoundException('Lançamento não encontrado.');
+    const block = manualEntryCancellationBlock(entry);
+    if (block) throw new UnprocessableEntityException(block);
+
+    const updated = await this.prisma.financialEntry.update({
+      where: { id: entry.id },
+      data: {
+        status: 'CANCELLED',
+        paidAt: null,
+        paymentMethod: null,
+        description: cancelledEntryDescription(entry.description, reason, todayFortaleza()),
+      },
+    });
+    await this.settleNoticesForEntries(tenantId, [entry.id], 'entry_cancelled');
+    return {
+      ok: true,
+      entry: { ...serializeEntry(updated), clientName: updated.clientName },
+      message: 'Lançamento cancelado sem marcar como recebido. Ele sai de aberto, vencido, fila de ação e régua, e fica no histórico do cliente.',
+    };
   }
 
   // ─── Baixa em dinheiro ────────────────────────────────────────────────────

@@ -457,6 +457,34 @@ export function isOpenEntry(e: Pick<EntryLike, 'status'>): boolean {
 }
 
 /**
+ * Cancelamento de lançamento velho: só lançamento manual ainda pendente/vencido.
+ * Cobrança vinculada ao Asaas não é cancelada no CRM, para não divergir do Asaas:
+ * a orientação é remover a cobrança no Asaas sem notificar o cliente.
+ */
+export function manualEntryCancellationBlock(
+  e: Pick<EntryLike, 'status' | 'asaasPaymentId'>,
+): string | null {
+  if (e.asaasPaymentId) {
+    return 'Cobrança vinculada ao Asaas não pode ser cancelada no CRM. Remova a cobrança no Asaas, sem notificar o cliente, e sincronize a fila.';
+  }
+  if (e.status === 'PAID') return 'Lançamento já recebido não pode ser cancelado como lançamento velho.';
+  if (e.status === 'CANCELLED') return 'Lançamento já está cancelado.';
+  if (!isOpenEntry(e)) return 'Só lançamento manual pendente ou vencido pode ser cancelado.';
+  return null;
+}
+
+/** Histórico do cancelamento gravado na descrição, sem apagar o lançamento. */
+export function cancelledEntryDescription(
+  description: string | null | undefined,
+  reason: string,
+  cancelledOn: string,
+): string {
+  const base = (description || 'Mensalidade').trim();
+  const note = `[Cancelado em ${formatDateBR(cancelledOn)}: ${reason.trim()}]`;
+  return base.includes(note) ? base : `${base} ${note}`;
+}
+
+/**
  * Contrato entra na régua? Só ativo, vinculado ao Asaas, sem pausa e com telefone
  * válido. Telefone vem do contato quando há, senão do cadastro do contrato.
  */
@@ -541,18 +569,18 @@ export type ClientLifecycle = 'LEAD' | 'ACTIVE_CLIENT' | 'INACTIVE_CLIENT';
 
 /**
  * Contrato ativo vinculado ao contato: cliente ativo. Só contrato
- * inativo/finalizado/cancelado: cliente inativo. Sem contrato: lead, mesmo que
- * exista cobrança avulsa no nome dele (ela aparece como alerta, não vira cliente).
- * A ficha do cliente (ClientProfile.clientStatus) também conta: ficha ativa sem
- * contrato é cliente ativo sem contrato; ficha inativa é cliente inativo.
+ * inativo/finalizado/cancelado: cliente inativo, mesmo se a ficha duplicada
+ * ainda estiver ativa. Sem contrato, a ficha decide: ativa é cliente ativo sem
+ * contrato; inativa é cliente inativo. Sem contrato e sem ficha: lead.
  */
 export function classifyLifecycle(
   contracts: Pick<ContractLike, 'status'>[],
   profileClientStatus?: string | null,
 ): ClientLifecycle {
   if (contracts.some(isContractActive)) return 'ACTIVE_CLIENT';
+  if (contracts.length) return 'INACTIVE_CLIENT';
   if (profileClientStatus === 'ACTIVE') return 'ACTIVE_CLIENT';
-  if (contracts.length || profileClientStatus === 'INACTIVE') return 'INACTIVE_CLIENT';
+  if (profileClientStatus === 'INACTIVE') return 'INACTIVE_CLIENT';
   return 'LEAD';
 }
 
