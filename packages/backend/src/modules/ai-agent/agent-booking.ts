@@ -52,7 +52,7 @@ export function pickAiSlots(days: Record<string, string[]>, timeZone: string, ma
 /** Instruções da agenda para o prompt da resposta (muda a cada resposta, por isso fica fora do system). */
 export function bookingPrompt(opts: { slots: AiSlot[]; bookingUrl: string; scheduledLabel?: string | null }): string {
   if (opts.scheduledLabel) {
-    return `\n\nAgenda: o cliente já tem reunião marcada com o Daniel para ${opts.scheduledLabel}. Não ofereça horários nem mande link de agendamento; se ele quiser mudar, diga que pode remarcar pelo link que chegou na confirmação.`;
+    return `\n\nAgenda: o cliente já tem reunião marcada com o Daniel para ${opts.scheduledLabel}. Não ofereça horários nem mande link de agendamento; se ele quiser mudar, diga que pode remarcar pelo link que chegou na confirmação. A qualificação acabou: não faça pergunta nova de qualificação nem deixe tarefa para ele pensar antes da reunião. Responda só o que ele perguntar e, se for o caso, confirme o dia e a hora em um balão curto.`;
   }
   if (!opts.slots.length) return '';
   return [
@@ -63,7 +63,7 @@ export function bookingPrompt(opts: { slots: AiSlot[]; bookingUrl: string; sched
     'Como usar a agenda:',
     '- Quando o roteiro mandar convidar para a reunião com o Daniel, não mande o link de agendamento. Ofereça 2 desses horários, de dias diferentes, e pergunte qual fica melhor.',
     '- Se o cliente escolher um dos horários, peça o e-mail dele para mandar o convite do Meet.',
-    `- Quando tiver o horário escolhido e o e-mail, comece a resposta com [${BOOK_TAG}:H1 email@dele.com], usando o código do horário escolhido. Se ele não quiser passar e-mail, use só [${BOOK_TAG}:H1]. Depois confirme em um balão curto o dia e a hora, sem mandar link.`,
+    `- Quando tiver o horário escolhido e o e-mail, comece a resposta com [${BOOK_TAG}:H1 email@dele.com], usando o código do horário escolhido. Se ele não quiser passar e-mail, use só [${BOOK_TAG}:H1]. Depois confirme em um balão curto o dia e a hora, sem mandar link, e pare por aí: nada de pergunta nova de qualificação nem de tarefa para ele pensar antes da reunião.`,
     '- Se nenhum horário servir, ofereça outros desta lista. Se ainda assim não der, mande o link para ele escolher: ' + opts.bookingUrl,
     '- Nunca marque um horário que o cliente não escolheu, nem um que não esteja nesta lista.',
     '- Os códigos (H1, H2…) são só para a marcação: para o cliente, escreva o dia e a hora.',

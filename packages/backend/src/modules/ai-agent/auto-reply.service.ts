@@ -5,13 +5,13 @@ import { WhatsAppCloudService } from '../whatsapp-cloud/whatsapp-cloud.service';
 import { InstagramService } from '../instagram/instagram.service';
 import { NotifyService } from '../notifications/notify.service';
 import {
-  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, contactFacts, dropRepeats, buildTranscript, followUpDue, followUpHourOk, isAiSender,
+  AI_FOLLOWUP_SENDER, AI_SENDER, buildAgentSystem, contactFacts, dropRepeats, buildTranscript, followUpDue, followUpHourOk, isAiSender, isMeetingReminderWindow,
   loadAgentConfig, loadKnowledgeText, parseAgentReply, typingDelayMs,
 } from './agent-context';
 import { callAgent, recordUsage } from './agent-llm';
 import { recordGap } from './gaps';
 import { SchedulingService } from '../scheduling/scheduling.service';
-import { AiSlot, bookingPrompt, extractBooking, pickAiSlots } from './agent-booking';
+import { AiSlot, bookingPrompt, extractBooking, pickAiSlots, slotLabel } from './agent-booking';
 
 /** Espera o cliente terminar de mandar (várias mensagens seguidas viram uma resposta só). */
 const DEBOUNCE_MS = 8_000;
@@ -75,16 +75,20 @@ export class AiAutoReplyService implements OnModuleInit, OnModuleDestroy {
         const nudges = lastIn
           ? await this.prisma.message.count({ where: { conversationId: row.conversationId, senderName: AI_FOLLOWUP_SENDER, sentAt: { gt: lastIn.sentAt } } })
           : 0;
+        // Call futura marcada trava o follow-up de qualificação (só lembrete de véspera/dia)
+        const meeting = await this.upcomingMeeting(row.tenantId, row.conversationId);
         const due = followUpDue({
           now, cfg, nudges,
           lastIsAi: last.direction === 'OUTBOUND' && isAiSender(last.senderName),
           lastAt: last.sentAt.getTime(),
           lastInboundAt: lastIn ? lastIn.sentAt.getTime() : null,
+          meetingStartAt: meeting ? meeting.startAt.getTime() : null,
+          meetingStatus: meeting?.status ?? null,
         });
         if (!due) continue;
         this.busy.add(row.conversationId);
         try {
-          await this.sendFollowUp(row.conversationId, due);
+          await this.sendFollowUp(row.conversationId, due, meeting);
         } catch (err: any) {
           this.logger.error(`Lembrete na conversa ${row.conversationId}: ${err.message}`);
         } finally {
@@ -97,17 +101,43 @@ export class AiAutoReplyService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async sendFollowUp(conversationId: string, which: 1 | 2) {
+  /** Próxima reunião marcada do contato da conversa (null = sem call futura). */
+  private async upcomingMeeting(tenantId: string, conversationId: string) {
+    const conv = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, tenantId }, select: { contactId: true },
+    });
+    if (!conv) return null;
+    return this.prisma.meeting.findFirst({
+      where: { tenantId, contactId: conv.contactId, status: 'SCHEDULED', startAt: { gt: new Date() } },
+      orderBy: { startAt: 'asc' },
+      select: { id: true, startAt: true, status: true, bookingPage: { select: { timezone: true } } },
+    });
+  }
+
+  private async sendFollowUp(
+    conversationId: string,
+    which: 1 | 2,
+    meeting?: { id: string; startAt: Date; status: string; bookingPage: { timezone: string } | null } | null,
+  ) {
     const conv = await this.prisma.conversation.findUnique({ where: { id: conversationId }, include: { contact: true } });
     if (!conv || conv.status === 'RESOLVED' || conv.status === 'ARCHIVED') return;
+    // Remarcou para mais longe ou cancelou enquanto esperava: o lembrete de reunião não sai.
+    // (Se cancelou, o follow-up normal volta no próximo ciclo, pela regra sem reunião.)
+    if (meeting) {
+      const current = await this.upcomingMeeting(conv.tenantId, conversationId);
+      if (!current || current.id !== meeting.id || !isMeetingReminderWindow(Date.now(), current.startAt.getTime())) return;
+      meeting = current;
+    }
     const recent = (await this.prisma.message.findMany({
       where: { conversationId }, orderBy: { sentAt: 'desc' }, take: 30,
       select: { direction: true, type: true, content: true, transcription: true, senderName: true },
     })).reverse();
     const [config, knowledge] = await Promise.all([loadAgentConfig(this.prisma, conv.tenantId), loadKnowledgeText(this.prisma, conv.tenantId)]);
-    const ask = which === 1
-      ? 'O cliente parou de responder faz um tempinho. Escreva UMA mensagem curta (um balão só) puxando a conversa de volta, de leve e sem cobrar: pergunte se ainda tá por aí ou retome a última pergunta de outro jeito, mais fácil de responder. Não repita a mesma frase.'
-      : 'O cliente não respondeu nem o lembrete anterior. Escreva UMA última mensagem curta (um balão só), bem leve, deixando a porta aberta (ex.: se agora não for o momento, é só chamar aqui quando quiser). Não insista, não repita perguntas.';
+    const ask = meeting
+      ? `O cliente já tem reunião marcada com o Daniel para ${slotLabel(meeting.startAt.toISOString(), meeting.bookingPage?.timezone ?? 'America/Sao_Paulo')}. Escreva UMA mensagem curta (um balão só) só lembrando da reunião, confirmando o dia e a hora. Nada de pergunta de qualificação, nada de cobrar resposta anterior, nada de tarefa para ele pensar antes. Se precisar mudar o horário, ele pode remarcar pelo link que chegou na confirmação.`
+      : which === 1
+        ? 'O cliente parou de responder faz um tempinho. Escreva UMA mensagem curta (um balão só) puxando a conversa de volta, de leve e sem cobrar: pergunte se ainda tá por aí ou retome a última pergunta de outro jeito, mais fácil de responder. Não repita a mesma frase.'
+        : 'O cliente não respondeu nem o lembrete anterior. Escreva UMA última mensagem curta (um balão só), bem leve, deixando a porta aberta (ex.: se agora não for o momento, é só chamar aqui quando quiser). Não insista, não repita perguntas.';
     const { text, usage } = await callAgent({
       model: config.model,
       system: buildAgentSystem(config, knowledge, { chat: true }),
@@ -125,6 +155,10 @@ ${ask} Responda só com o texto do balão.`,
       this.prisma.message.findFirst({ where: { conversationId }, orderBy: { sentAt: 'desc' }, select: { direction: true } }),
     ]);
     if (!still?.active || last?.direction !== 'OUTBOUND') return;
+    if (meeting) {
+      const current = await this.upcomingMeeting(conv.tenantId, conversationId);
+      if (!current || current.id !== meeting.id || current.startAt.getTime() !== meeting.startAt.getTime()) return;
+    }
     if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
     await new Promise((r) => setTimeout(r, typingDelayMs(bubble)));
     await this.send(conv, bubble, AI_FOLLOWUP_SENDER);

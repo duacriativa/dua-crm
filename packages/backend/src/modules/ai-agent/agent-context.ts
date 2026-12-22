@@ -34,17 +34,38 @@ export const DEFAULT_FOLLOW_UP: FollowUpConfig = { enabled: true, firstMinutes: 
 /** Janela do WhatsApp/Instagram: depois de 24h sem mensagem do cliente só vai template. Margem de 30 min. */
 const WINDOW_MS = 23.5 * 3600_000;
 
+/** Dia do calendário em Brasília (UTC-3), como número de dias desde a época. */
+const brtDay = (ms: number) => Math.floor((ms - 3 * 3600_000) / 86400_000);
+
+/** Véspera ou dia da reunião (calendário de Brasília), com a reunião ainda no futuro. */
+export function isMeetingReminderWindow(now: number, meetingStartAt: number): boolean {
+  return meetingStartAt > now && brtDay(meetingStartAt) - brtDay(now) <= 1;
+}
+
 /**
  * Qual lembrete mandar agora (1, 2 ou nenhum). Só quando a última mensagem é da IA,
  * no máximo 2 por silêncio, e sempre dentro da janela de 24h desde a última mensagem do cliente.
+ *
+ * Com reunião futura marcada, o follow-up de qualificação some: a IA não cobra resposta
+ * de quem já tem call com o Daniel. Sobra um único lembrete curto na véspera ou no dia
+ * da reunião (o texto desse lembrete é montado em sendFollowUp, sem pergunta nova).
+ * Reunião cancelada, realizada ou já passada não trava nada: vale o follow-up normal.
  */
 export function followUpDue(p: {
   now: number; cfg: FollowUpConfig; lastIsAi: boolean; lastAt: number; lastInboundAt: number | null; nudges: number;
+  meetingStartAt?: number | null; meetingStatus?: string | null;
 }): 1 | 2 | null {
   if (!p.cfg.enabled || !p.lastIsAi || p.lastInboundAt === null || p.nudges >= 2) return null;
   const sinceClient = p.now - p.lastInboundAt;
   if (sinceClient >= WINDOW_MS) return null;
   const silence = p.now - p.lastAt;
+  const meetingAt = p.meetingStartAt ?? null;
+  if (meetingAt !== null && meetingAt > p.now && (p.meetingStatus ?? 'SCHEDULED') === 'SCHEDULED') {
+    // Call marcada: nada de cobrar qualificação. Um lembrete só, na véspera ou no dia.
+    if (p.nudges >= 1) return null;
+    if (!isMeetingReminderWindow(p.now, meetingAt)) return null;
+    return silence >= p.cfg.firstMinutes * 60_000 ? 1 : null;
+  }
   if (p.nudges === 0) return silence >= p.cfg.firstMinutes * 60_000 ? 1 : null;
   // 2º: depois do tempo escolhido ou, se ele passaria da janela, logo antes dela fechar
   return silence >= p.cfg.secondHours * 3600_000 || sinceClient >= WINDOW_MS - 30 * 60_000 ? 2 : null;
