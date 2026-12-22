@@ -104,7 +104,7 @@ function TrophyWidget() {
   });
   const ref = useRef<HTMLDivElement>(null);
 
-  // Busca valor recebido real do Asaas
+  // Recebido total do mês (Asaas + manual/dinheiro), mesma definição do Financeiro
   useEffect(() => {
     authFetch(`${API_URL}/api/v1/financial/summary`, { headers: authHeaders() })
       .then(r => r.ok ? r.json() : null)
@@ -136,7 +136,7 @@ function TrophyWidget() {
 
   return (
     <div ref={ref} className="relative hidden xl:flex items-center gap-1">
-      <button onClick={() => setOpen(!open)}
+      <button onClick={() => setOpen(!open)} title="Recebido total do mês (Asaas + manual/dinheiro)"
         className={`flex items-center gap-3 px-4 py-2 rounded-xl border transition-all ${open ? "bg-primary/10 border-primary/40" : "bg-muted/40 border-border hover:border-primary/30"}`}>
         <Trophy className="h-4 w-4 text-warning shrink-0" />
         <div className="space-y-1">
@@ -165,7 +165,7 @@ function TrophyWidget() {
 
           {/* Faturamento total */}
           <div className="mx-4 mt-4 p-4 rounded-2xl bg-primary/10 border border-primary/20 text-center">
-            <p className="text-xs text-muted-foreground mb-1">Faturamento Total</p>
+            <p className="text-xs text-muted-foreground mb-1">Recebido total do mês</p>
             <p className="text-3xl font-black text-primary">{fmtBR(atual)}</p>
           </div>
 

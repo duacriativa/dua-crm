@@ -329,7 +329,7 @@ function DashboardTab({ hideValues }: { hideValues: boolean }) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">{monthLabel(data.month)} · dados em tempo real do Asaas</p>
+        <p className="text-sm text-muted-foreground">{monthLabel(data.month)} · recebido total do mês (Asaas + manual/dinheiro)</p>
         <button onClick={load} className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground/80 border border-border rounded-lg px-3 py-1.5 transition-colors">
           <RefreshCw className="w-4 h-4" /> Atualizar
         </button>
