@@ -249,9 +249,15 @@ export class AsaasSyncService implements OnModuleInit, OnModuleDestroy {
     });
     if (contracts.length <= 1) return contracts[0] ?? null;
     const base = Number(p.originalValue ?? p.value ?? 0);
-    return contracts.reduce((best, c) =>
-      Math.abs(c.monthlyValue - base) < Math.abs(best.monthlyValue - base) ? c : best,
-    );
+    const dueDay = p.dueDate ? Number(p.dueDate.slice(8, 10)) : null;
+    // Contrato ativo manda sobre encerrado com valor parecido. Depois: valor
+    // exato, dia de vencimento combinado e menor diferença de valor.
+    const score = (c: (typeof contracts)[number]) =>
+      (c.status === 'ACTIVE' ? 0 : 1000000) +
+      (Math.abs(c.monthlyValue - base) < 0.005 ? 0 : 100000) +
+      (dueDay && c.dueDay === dueDay ? 0 : 10000) +
+      Math.abs(c.monthlyValue - base);
+    return contracts.reduce((best, c) => (score(c) < score(best) ? c : best));
   }
 
   /** Contratos com o cliente do Asaas vinculado (ou sugerido pelo nome) e a lista de clientes do Asaas. */

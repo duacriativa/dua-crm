@@ -127,7 +127,7 @@ interface QueueEntry {
   id: string; contractId?: string | null; asaasPaymentId?: string | null;
   invoiceUrl?: string | null; billingType?: string | null; paymentMethod?: string | null;
   description?: string | null; value: number; status: string; dueDate: string;
-  paidAt?: string | null; source?: string | null;
+  paidAt?: string | null; source?: string | null; divergent?: boolean;
 }
 interface QueueNotice {
   id: string; stage?: string | null; status: string; scheduledFor?: string | null;
@@ -140,7 +140,7 @@ interface QueueNotice {
 type InconsistencyKind =
   | "CONTRACT_WITHOUT_CLIENT" | "ACTIVE_CLIENT_WITHOUT_CONTRACT"
   | "INACTIVE_WITH_OPEN_CHARGE" | "INACTIVE_PAID_IN_MONTH" | "DUE_DAY_MISMATCH" | "RENEWAL_SOON" | "ADJUSTMENT_SOON"
-  | "ACTIVE_WITHOUT_CHARGE" | "INVALID_PHONE" | "ASAAS_CHARGE_WITHOUT_CONTRACT" | "CONTRACT_MISSING_DATES"
+  | "ACTIVE_WITHOUT_CHARGE" | "INVALID_PHONE" | "ASAAS_CHARGE_WITHOUT_CONTRACT" | "ASAAS_DIVERGENCE" | "CONTRACT_MISSING_DATES"
   | "PROFILE_ACTIVE_CONTRACT_INACTIVE";
 interface QueueInconsistency {
   kind: InconsistencyKind | string; label?: string | null; detail?: string | null;
@@ -257,6 +257,11 @@ const INCONSISTENCY_FALLBACK: Record<string, { label: string; detail: string; ne
     label: "Cobrança do Asaas sem contrato",
     detail: "Cobrança do Asaas sem contrato correspondente no CRM.",
     next: "Vincular a cobrança a um contrato ou revisar o lançamento",
+  },
+  ASAAS_DIVERGENCE: {
+    label: "Divergência CRM x Asaas",
+    detail: "Lançamento manual sem confirmação no Asaas, fora de aberto, ação de hoje e régua. Cobrar só pela cobrança do Asaas.",
+    next: "Conferir e cancelar o lançamento manual, sem cobrar",
   },
 };
 

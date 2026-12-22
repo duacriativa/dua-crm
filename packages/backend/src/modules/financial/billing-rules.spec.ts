@@ -304,15 +304,15 @@ test('fila: cards reconciliados, seções e inativo fora do contratado', () => {
   assert.equal(queue.cards.received, 2000);
   assert.equal(queue.cards.receivedPix, 2000);
   assert.equal(queue.cards.receivedCash, 0);
-  assert.equal(queue.cards.openOverdue, 2562.2 + 900 + 1100); // inativa não entra
+  assert.equal(queue.cards.openOverdue, 2562.2 + 1100); // inativa e manual divergente fora
   assert.equal(queue.cards.openUpcoming, 0);
-  assert.equal(queue.cards.unlaunchedCount, 1);
-  assert.equal(queue.cards.unlaunchedValue, 1800);
+  assert.equal(queue.cards.unlaunchedCount, 2); // sem lançamento + manual divergente não cobre o mês
+  assert.equal(queue.cards.unlaunchedValue, 1800 + 900);
   assert.equal(queue.cards.inactiveOpenCount, 1);
   assert.equal(queue.cards.inactiveOpenValue, 1500);
 
-  assert.deepEqual(queue.sections.actionToday.sort(), ['asaas:cus-lojaDois', 'name:sem vinculo']); // vencido sem vínculo também é ação de hoje
-  assert.deepEqual(queue.sections.unlaunched, ['asaas:cus-semlanc']);
+  assert.deepEqual(queue.sections.actionToday, ['asaas:cus-lojaDois']); // manual vencido sem Asaas é divergência, não cobrança de hoje
+  assert.deepEqual(queue.sections.unlaunched.sort(), ['asaas:cus-semlanc', 'name:sem vinculo']);
   assert.ok(queue.sections.missing.includes('name:sem vinculo'));
   assert.deepEqual(queue.sections.inactiveExceptions, ['asaas:cus-loja-exemplo']);
   assert.deepEqual(queue.sections.paid, ['asaas:cus-paga']);
@@ -402,7 +402,7 @@ test('fila: inconsistências de cadastro, contrato e cobrança (nomes fictícios
   assert.ok(kindsOf('asaas:cus-fone')?.includes('INVALID_PHONE'));
   assert.deepEqual(kindsOf('contact:ct-nova'), ['ACTIVE_CLIENT_WITHOUT_CONTRACT']);
   assert.deepEqual(kindsOf('contact:ct-cadastro'), ['ACTIVE_CLIENT_WITHOUT_CONTRACT']);
-  assert.deepEqual(kindsOf('name:novo contato exemplo')?.sort(), ['ASAAS_CHARGE_WITHOUT_CONTRACT', 'INVALID_PHONE']);
+  assert.deepEqual(kindsOf('asaas:cus-novo')?.sort(), ['ASAAS_CHARGE_WITHOUT_CONTRACT', 'INVALID_PHONE']);
 
   // Encerrado no mês: receita preservada, fora do contratado atual, seção de pagos
   const encerrou = queue.clients.find((c) => c.key === 'asaas:cus-encerrou')!;
@@ -429,17 +429,17 @@ test('fila: inconsistências de cadastro, contrato e cobrança (nomes fictícios
   assert.equal(soAnterior.entries.length, 0);
 
   // Cobrança órfã: não é cliente inativo, aparece nas inconsistências mesmo no filtro active
-  const novo = queue.clients.find((c) => c.key === 'name:novo contato exemplo')!;
+  const novo = queue.clients.find((c) => c.key === 'asaas:cus-novo')!;
   assert.equal(novo.active, false);
   assert.equal(novo.phone, '8598888');
   assert.equal(novo.nextAction?.kind, 'FIX_LINK');
-  assert.ok(!queue.sections.inactive.includes('name:novo contato exemplo'));
-  assert.ok(queue.sections.inconsistencies.includes('name:novo contato exemplo'));
+  assert.ok(!queue.sections.inactive.includes('asaas:cus-novo'));
+  assert.ok(queue.sections.inconsistencies.includes('asaas:cus-novo'));
   assert.ok(queue.cards.inconsistencyCount >= queue.sections.inconsistencies.length); // total de inconsistências, não de clientes
   assert.ok(queue.cards.inconsistencyCount >= 9);
 });
 
-test('fila: vencido ativo sempre em ação hoje, mesmo sem a régua alcançar', () => {
+test('fila: vencido Asaas ativo em ação hoje; manual sem Asaas vira divergência', () => {
   const contracts = [
     // Vencida, vinculada, mas telefone do contrato inválido e válido só no cadastro
     contract({ id: 'c-flora', clientName: 'Flora Exemplo', asaasCustomerId: 'cus-flora', contactPhone: null, clientPhone: '123', monthlyValue: 2562.2 }),
@@ -465,15 +465,17 @@ test('fila: vencido ativo sempre em ação hoje, mesmo sem a régua alcançar', 
     statusFilter: 'active', contracts, entries, notices: [], profiles,
   });
   assert.ok(queue.sections.actionToday.includes('asaas:cus-flora'));
-  assert.ok(queue.sections.actionToday.includes('name:sem vinculo exemplo'));
+  assert.ok(!queue.sections.actionToday.includes('name:sem vinculo exemplo'));
   assert.ok(queue.sections.actionToday.includes(queue.clients.find((c) => c.contactId === 'ct-sinal')!.key));
   assert.ok(!queue.sections.actionToday.includes('asaas:cus-paus'));
   const flora = queue.clients.find((c) => c.key === 'asaas:cus-flora')!;
   assert.equal(flora.totals.overdue, 2562.2);
   assert.ok(flora.nextAction, 'vencida nunca fica sem ação sugerida');
   const semv = queue.clients.find((c) => c.key === 'name:sem vinculo exemplo')!;
-  assert.equal(semv.urgency, 'OVERDUE');
-  assert.match(semv.nextAction!.label, /vencida/);
+  assert.equal(semv.urgency, 'MISSING');
+  assert.match(semv.nextAction!.label, /Divergência CRM x Asaas/);
+  assert.ok(semv.inconsistencies.some((i) => i.kind === 'ASAAS_DIVERGENCE'));
+  assert.equal(semv.totals.overdue, 0);
 });
 
 test('fila: resíduo antigo separado do mês, sem lançamento por contrato, sem data e contagem visível', () => {
@@ -586,4 +588,74 @@ test('fila: segundo contrato vincula no mesmo cadastro e Pelle duplicada lê ina
   assert.equal(pelle.profileStatus, 'ACTIVE');
   assert.ok(pelle.inconsistencies.some((i) => i.kind === 'PROFILE_ACTIVE_CONTRACT_INACTIVE'));
   assert.ok(!pelle.inconsistencies.some((i) => i.kind === 'ACTIVE_CLIENT_WITHOUT_CONTRACT'));
+});
+
+test('fila: divergência CRM x Asaas prioriza Asaas e não cobra manual duplicado ou pago', () => {
+  const contracts = [
+    contract({ id: 'c-flora-biquini', clientName: 'Flora Biquini Exemplo', asaasCustomerId: null, contactId: null, contactName: null, contactPhone: null, monthlyValue: 1300 }),
+    contract({ id: 'c-kyrefh-redes', clientName: 'Galeria Exemplo', asaasCustomerId: 'cus-kyrefh', monthlyValue: 1800, dueDay: 31 }),
+    contract({ id: 'c-kyrefh-anuncios', clientName: 'Galeria Exemplo', asaasCustomerId: 'cus-kyrefh', serviceType: 'PAID_TRAFFIC', monthlyValue: 1200, dueDay: 5 }),
+    contract({ id: 'c-allit', clientName: 'Allit Exemplo', asaasCustomerId: 'cus-allit', monthlyValue: 2000 }),
+    contract({ id: 'c-santa', clientName: 'Santa Exemplo', asaasCustomerId: 'cus-santa', monthlyValue: 2450, dueDay: 24 }),
+    contract({ id: 'c-fav', clientName: 'Fav Exemplo', asaasCustomerId: 'cus-fav', monthlyValue: 1000 }),
+    contract({ id: 'c-joseni', clientName: 'Joseni Exemplo', asaasCustomerId: 'cus-joseni', status: 'FINISHED', inactiveAt: '2026-09-30', monthlyValue: 3083.85 }),
+  ];
+  const manual = (over: Partial<QueueEntry>) =>
+    entry({ asaasPaymentId: null, invoiceUrl: null, billingType: null, paymentMethod: null, ...over });
+  const entries = [
+    manual({ id: 'm-flora', contractId: 'c-flora-biquini', asaasCustomerId: null, value: 1300, dueDate: '2026-12-18', clientName: 'Flora Biquini Exemplo' }),
+    manual({ id: 'm-kyrefh-1', contractId: 'c-kyrefh-redes', asaasCustomerId: 'cus-kyrefh', value: 1800, dueDate: '2026-12-15', clientName: 'Galeria Exemplo' }),
+    manual({ id: 'm-kyrefh-2', contractId: 'c-kyrefh-anuncios', asaasCustomerId: 'cus-kyrefh', value: 1800, dueDate: '2026-12-17', clientName: 'Galeria Exemplo' }),
+    entry({ id: 'a-kyrefh-dez', contractId: 'c-kyrefh-redes', asaasCustomerId: 'cus-kyrefh', value: 1800, dueDate: '2026-12-31', clientName: 'Galeria Exemplo' }),
+    entry({ id: 'a-kyrefh-jan', contractId: 'c-kyrefh-anuncios', asaasCustomerId: 'cus-kyrefh', value: 1200, dueDate: '2027-01-05', clientName: 'Galeria Exemplo' }),
+    manual({ id: 'm-allit', contractId: 'c-allit', asaasCustomerId: 'cus-allit', value: 1500, dueDate: '2026-12-20', clientName: 'Allit Exemplo' }),
+    entry({ id: 'a-allit', contractId: 'c-allit', asaasCustomerId: 'cus-allit', value: 2000, dueDate: '2026-12-20', clientName: 'Allit Exemplo' }),
+    entry({ id: 'a-santa', contractId: 'c-santa', asaasCustomerId: 'cus-santa', value: 2450, dueDate: '2026-12-24', clientName: 'Santa Exemplo' }),
+    manual({ id: 'm-fav', contractId: 'c-fav', asaasCustomerId: 'cus-fav', value: 2200, dueDate: '2026-12-20', clientName: 'Fav Exemplo' }),
+    entry({ id: 'a-fav', contractId: 'c-fav', asaasCustomerId: 'cus-fav', value: 1000, status: 'PAID', dueDate: '2026-12-15', paidAt: '2026-12-15', clientName: 'Fav Exemplo' }),
+    manual({ id: 'm-joseni-1', contractId: 'c-joseni', asaasCustomerId: 'cus-joseni', value: 1000, dueDate: '2026-12-10', clientName: 'Joseni Exemplo' }),
+    manual({ id: 'm-joseni-2', contractId: 'c-joseni', asaasCustomerId: 'cus-joseni', value: 1766.2, dueDate: '2026-12-13', clientName: 'Joseni Exemplo' }),
+    entry({ id: 'a-joseni-parcela', contractId: 'c-joseni', asaasCustomerId: 'cus-joseni', value: 600, status: 'PAID', dueDate: '2026-12-30', paidAt: '2026-09-29', billingType: 'CREDIT_CARD', paymentMethod: 'CREDIT_CARD', clientName: 'Joseni Exemplo' }),
+  ];
+  const queue = buildQueue({
+    month: '2026-12', today: '2026-12-21', now: new Date('2026-12-21T15:00:00Z'),
+    statusFilter: 'active', contracts, entries, notices: [],
+  });
+  const byName = (name: string) => queue.clients.find((c) => c.clientName === name)!;
+
+  const flora = byName('Flora Biquini Exemplo');
+  assert.ok(!queue.sections.actionToday.includes(flora.key));
+  assert.ok(queue.sections.missing.includes(flora.key));
+  assert.ok(flora.inconsistencies.some((i) => i.kind === 'ASAAS_DIVERGENCE'));
+  assert.equal(flora.totals.open, 0);
+
+  const kyrefh = byName('Galeria Exemplo');
+  assert.ok(!queue.sections.actionToday.includes(kyrefh.key));
+  assert.equal(kyrefh.totals.open, 1800); // só Asaas 31/12; janeiro fora do mês e manuais fora
+  assert.equal(kyrefh.totals.overdue, 0);
+  assert.ok(kyrefh.inconsistencies.some((i) => i.kind === 'ASAAS_DIVERGENCE'));
+
+  const allit = byName('Allit Exemplo');
+  assert.ok(queue.sections.actionToday.includes(allit.key));
+  assert.equal(allit.totals.open, 2000); // valor do Asaas, sem somar manual de 1500
+  assert.ok(allit.entries.find((e) => e.id === 'm-allit')?.divergent);
+
+  const santa = byName('Santa Exemplo');
+  assert.ok(queue.sections.actionToday.includes(santa.key)); // aviso leve devido
+  assert.equal(santa.totals.open, 2450);
+  assert.ok(!santa.inconsistencies.some((i) => i.kind === 'ASAAS_DIVERGENCE'));
+
+  const fav = byName('Fav Exemplo');
+  assert.ok(!queue.sections.actionToday.includes(fav.key));
+  assert.ok(queue.sections.paid.includes(fav.key));
+  assert.equal(fav.totals.open, 0);
+
+  const joseni = byName('Joseni Exemplo');
+  assert.ok(!queue.sections.inactiveExceptions.includes(joseni.key));
+  assert.ok(queue.sections.inconsistencies.includes(joseni.key));
+  assert.equal(joseni.totals.open, 0); // parcelamento pago preservado, manual antigo fora
+
+  assert.equal(queue.cards.openOverdue, 2000);
+  assert.equal(queue.cards.openUpcoming, 1800 + 2450);
+  assert.equal(queue.cards.inactiveOpenValue, 0);
 });

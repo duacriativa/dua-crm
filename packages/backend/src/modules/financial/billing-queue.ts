@@ -159,7 +159,7 @@ export function serializeNotice(n: QueueNotice) {
   };
 }
 
-export function serializeEntry(e: QueueEntry) {
+export function serializeEntry(e: QueueEntry, divergent = false) {
   return {
     id: e.id,
     contractId: e.contractId,
@@ -174,7 +174,46 @@ export function serializeEntry(e: QueueEntry) {
     dueDate: dateToYmd(e.dueDate),
     paidAt: dateToYmd(e.paidAt),
     source: e.asaasPaymentId ? 'asaas' : 'manual',
+    divergent,
   };
+}
+
+/**
+ * Reconciliação CRM x Asaas: cobrança sincronizada do Asaas manda. Lançamento
+ * manual aberto é divergente quando já existe cobrança Asaas do mesmo
+ * cliente/contrato no mesmo mês (duplicado ou substituído, inclusive já pago)
+ * ou quando venceu sem confirmação no Asaas. Ele fica no histórico e nas
+ * inconsistências, fora de aberto, ação de hoje e régua, até humano cancelar
+ * ou confirmar. Manual futuro sem duplicidade segue válido.
+ */
+export function divergentManualEntryIds(
+  entries: QueueEntry[],
+  contracts: QueueContract[],
+  today: string,
+): Set<string> {
+  const contractById = new Map(contracts.map((c) => [c.id, c]));
+  const asaasEntries = entries.filter((e) => e.asaasPaymentId && e.status !== 'CANCELLED');
+  const relatedAsaas = (manual: QueueEntry) => {
+    const contract = manual.contractId ? contractById.get(manual.contractId) : undefined;
+    const customerId = manual.asaasCustomerId ?? contract?.asaasCustomerId ?? null;
+    const month = (dateToYmd(manual.dueDate) ?? '').slice(0, 7);
+    return asaasEntries.filter((e) => {
+      if ((dateToYmd(e.dueDate) ?? '').slice(0, 7) !== month) return false;
+      const entryContract = e.contractId ? contractById.get(e.contractId) : undefined;
+      return (
+        (!!manual.contractId && e.contractId === manual.contractId) ||
+        (!!customerId && (e.asaasCustomerId === customerId || entryContract?.asaasCustomerId === customerId)) ||
+        normalizeName(e.clientName) === normalizeName(manual.clientName)
+      );
+    });
+  };
+  const divergent = new Set<string>();
+  for (const e of entries) {
+    if (e.asaasPaymentId || !isOpenEntry(e)) continue;
+    const due = dateToYmd(e.dueDate) ?? '';
+    if (relatedAsaas(e).length || due < today) divergent.add(e.id);
+  }
+  return divergent;
 }
 
 interface Group {
@@ -208,6 +247,8 @@ export function buildQueue(input: {
   const contacts = input.contacts ?? [];
 
   const contractById = new Map(input.contracts.map((c) => [c.id, c]));
+  const divergentIds = divergentManualEntryIds(input.entries, input.contracts, today);
+  const isDivergent = (e: QueueEntry) => divergentIds.has(e.id);
   const groups = new Map<string, Group>();
   const groupOf = (key: string): Group => {
     let g = groups.get(key);
@@ -218,7 +259,13 @@ export function buildQueue(input: {
   for (const c of input.contracts) groupOf(clientKeyOf(c)).contracts.push(c);
   for (const e of input.entries) {
     const contract = e.contractId ? contractById.get(e.contractId) : undefined;
-    const key = contract ? clientKeyOf(contract) : `name:${normalizeName(e.clientName)}`;
+    // Cobrança Asaas órfã entra no grupo do cliente Asaas, sem duplicar o cliente
+    // ao lado do contrato vinculado ao mesmo customer.
+    const key = contract
+      ? clientKeyOf(contract)
+      : e.asaasCustomerId
+        ? `asaas:${e.asaasCustomerId}`
+        : `name:${normalizeName(e.clientName)}`;
     groupOf(key).entries.push(e);
   }
   for (const n of input.notices) {
@@ -328,7 +375,8 @@ export function buildQueue(input: {
     const due = dateToYmd(e.dueDate) ?? '';
     return due >= monthStart && due <= monthEnd;
   };
-  const openUntilMonthEnd = (e: QueueEntry) => isOpenEntry(e) && (dateToYmd(e.dueDate) ?? '9999') <= monthEnd;
+  const openUntilMonthEnd = (e: QueueEntry) =>
+    isOpenEntry(e) && !isDivergent(e) && (dateToYmd(e.dueDate) ?? '9999') <= monthEnd;
 
   const monthEntries = input.entries.filter((e) => inMonth(e) && e.status !== 'CANCELLED' && entryCounted(e));
   // Receita do mês não some porque o cliente inativou: pago no mês conta no recebido
@@ -365,7 +413,9 @@ export function buildQueue(input: {
       .reduce((s, e) => s + e.value, 0);
     if (contracted > 0 && groupBilled >= 0.8 * contracted) continue;
     for (const c of activeContracts) {
-      const hasEntry = g.entries.some((e) => e.contractId === c.id && inMonth(e) && e.status !== 'CANCELLED');
+      const hasEntry = g.entries.some(
+        (e) => e.contractId === c.id && inMonth(e) && e.status !== 'CANCELLED' && !isDivergent(e),
+      );
       if (!hasEntry) unlaunchedContractIds.add(c.id);
     }
   }
@@ -485,10 +535,15 @@ export function buildQueue(input: {
       const invalidPhone = !normalizeBrPhone(phoneRaw);
       const missingPhone = active && invalidPhone;
       const missingInvoice = open.some((e) => e.asaasPaymentId && !e.invoiceUrl);
+      const divergentEntries = entries.filter(isDivergent);
       const orphanAsaas = entries.filter(
-        (e) => e.status !== 'CANCELLED' && e.asaasPaymentId && (!e.contractId || !g.contracts.some((c) => c.id === e.contractId)),
+        (e) =>
+          e.status !== 'CANCELLED' &&
+          e.asaasPaymentId &&
+          !g.contracts.some((c) => c.id === e.contractId || (!!e.asaasCustomerId && c.asaasCustomerId === e.asaasCustomerId)),
       );
       const missing =
+        divergentEntries.length > 0 ||
         (active && (missingLink || missingPhone || missingInvoice || !g.contracts.length)) ||
         orphanAsaas.some(isOpenEntry);
       const paidInFull = monthPaid.length > 0 && open.length === 0;
@@ -550,6 +605,28 @@ export function buildQueue(input: {
           detail: endedInMonth
             ? `Encerrou no mês e pagou ${formatBRL(inactivePaidEntries.reduce((s, e) => s + e.value, 0))} no mês: receita preservada no recebido.`
             : `Pagou ${formatBRL(inactivePaidEntries.reduce((s, e) => s + e.value, 0))} no mês mesmo inativo: receita preservada no recebido, fora do contratado atual.`,
+        });
+      }
+      if (divergentEntries.length) {
+        const manualText = divergentEntries
+          .map((e) => `${formatBRL(e.value)} vencendo em ${formatDateBR(dateToYmd(e.dueDate)!)}`)
+          .join(', ');
+        const asaasText = entries
+          .filter((e) => e.asaasPaymentId && e.status !== 'CANCELLED' && inMonth(e))
+          .map(
+            (e) =>
+              `${formatBRL(e.value)} vencendo em ${formatDateBR(dateToYmd(e.dueDate)!)} (${e.status === 'PAID' ? 'paga' : 'em aberto'} no Asaas)`,
+          )
+          .join(', ');
+        inconsistencies.push({
+          kind: 'ASAAS_DIVERGENCE',
+          label: 'Divergência CRM x Asaas',
+          detail:
+            `Lançamento manual sem confirmação no Asaas: ${manualText}. ` +
+            (asaasText
+              ? `No Asaas consta ${asaasText}. `
+              : 'Nenhuma cobrança correspondente foi localizada no Asaas. ') +
+            'Não cobrar pelo lançamento manual: ele está fora de aberto, ação de hoje e régua. Conferir e cancelar o lançamento velho ou lançar a cobrança correta no Asaas.',
         });
       }
       if (unlaunched) {
@@ -632,11 +709,17 @@ export function buildQueue(input: {
       // ── Próxima ação ──
       const replied = notices.find((n) => n.status === 'REPLIED' && open.length > 0);
       const human = notices.find((n) => n.status === 'HUMAN');
+      const noticeUsesAsaasOnly = (n: QueueNotice) =>
+        n.entryIds.length > 0 &&
+        n.entryIds.every((id) => {
+          const e = entries.find((x) => x.id === id);
+          return !!e?.asaasPaymentId && !isDivergent(e);
+        });
       const pending = notices
-        .filter((n) => n.status === 'PENDING_APPROVAL')
+        .filter((n) => n.status === 'PENDING_APPROVAL' && noticeUsesAsaasOnly(n))
         .sort((a, b) => (iso(a.scheduledFor) ?? '').localeCompare(iso(b.scheduledFor) ?? ''))[0];
       const approved = notices
-        .filter((n) => n.status === 'APPROVED')
+        .filter((n) => n.status === 'APPROVED' && noticeUsesAsaasOnly(n))
         .sort((a, b) => (iso(a.scheduledFor) ?? '').localeCompare(iso(b.scheduledFor) ?? ''))[0];
 
       type NextAction = { kind: string; label: string; dueAt: string; noticeId?: string } | null;
@@ -656,6 +739,13 @@ export function buildQueue(input: {
           nextAction = {
             kind: 'INACTIVE_EXCEPTION',
             label: 'Cliente inativo com cobrança em aberto: decidir com humano',
+            dueAt: nineAmFortaleza(today).toISOString(),
+          };
+        } else if (divergentEntries.length) {
+          urgency = 'MISSING';
+          nextAction = {
+            kind: 'FIX_LINK',
+            label: 'Divergência CRM x Asaas: conferir e cancelar o lançamento manual, sem cobrar',
             dueAt: nineAmFortaleza(today).toISOString(),
           };
         } else {
@@ -687,10 +777,20 @@ export function buildQueue(input: {
       } else if (!activeContracts.length && (profileActive || contactClient)) {
         urgency = overdueOpen.length ? 'OVERDUE' : 'MISSING';
         nextAction = {
-          kind: 'CREATE_CONTRACT',
-          label: overdueOpen.length
-            ? 'Cobrança vencida e cliente ativo sem contrato: vincular ou cadastrar o contrato e cobrar'
-            : 'Cliente ativo sem contrato: cadastrar contrato ou inativar o cadastro',
+          kind: divergentEntries.length && !open.length ? 'FIX_LINK' : 'CREATE_CONTRACT',
+          label:
+            divergentEntries.length && !open.length
+              ? 'Divergência CRM x Asaas: conferir e cancelar o lançamento manual, sem cobrar'
+              : overdueOpen.length
+                ? 'Cobrança vencida e cliente ativo sem contrato: vincular ou cadastrar o contrato e cobrar'
+                : 'Cliente ativo sem contrato: cadastrar contrato ou inativar o cadastro',
+          dueAt: nineAmFortaleza(today).toISOString(),
+        };
+      } else if (divergentEntries.length && !open.length) {
+        urgency = 'MISSING';
+        nextAction = {
+          kind: 'FIX_LINK',
+          label: 'Divergência CRM x Asaas: conferir e cancelar o lançamento manual, sem cobrar',
           dueAt: nineAmFortaleza(today).toISOString(),
         };
       } else if (pending) {
@@ -714,6 +814,7 @@ export function buildQueue(input: {
         // Sem aviso montado: ou a etapa já chegou (gerar), ou está programada (esperar),
         // ou falta vínculo/telefone/link para a régua rodar.
         const eligibleItems = open
+          .filter((entry) => !!entry.asaasPaymentId)
           .map((entry) => {
             const contract = entry.contractId ? contractById.get(entry.contractId) : undefined;
             if (!contract) return null;
@@ -758,11 +859,13 @@ export function buildQueue(input: {
           urgency = 'MISSING';
           nextAction = {
             kind: 'FIX_LINK',
-            label: missingInvoice
-              ? 'Cobrança sem link de fatura: sincronizar com o Asaas'
-              : missingLink
-                ? 'Contrato sem cliente do Asaas vinculado'
-                : 'Telefone de WhatsApp ausente ou inválido',
+            label: divergentEntries.length
+              ? 'Divergência CRM x Asaas: conferir o lançamento manual; cobrar só pela cobrança do Asaas'
+              : missingInvoice
+                ? 'Cobrança sem link de fatura: sincronizar com o Asaas'
+                : missingLink
+                  ? 'Contrato sem cliente do Asaas vinculado'
+                  : 'Telefone de WhatsApp ausente ou inválido',
             dueAt: nineAmFortaleza(today).toISOString(),
           };
         } else if (wait) {
@@ -873,7 +976,7 @@ export function buildQueue(input: {
             // de aberto, vencido, fila de ação e régua.
             return due <= monthEnd && (due >= monthStart || isOpenEntry(e) || e.status === 'CANCELLED');
           })
-          .map(serializeEntry),
+          .map((e) => serializeEntry(e, isDivergent(e))),
         notices: notices.map(serializeNotice),
         lastNotice: lastNotice ? serializeNotice(lastNotice) : null,
         lastNoticeAt: lastNotice ? (iso(lastNotice.sentAt) ?? iso(lastNotice.createdAt)) : null,
@@ -932,7 +1035,7 @@ export function buildQueue(input: {
     return (
       c.active ||
       c.inconsistencies.some((i) =>
-        ['INACTIVE_WITH_OPEN_CHARGE', 'INACTIVE_PAID_IN_MONTH', 'ASAAS_CHARGE_WITHOUT_CONTRACT'].includes(i.kind),
+        ['INACTIVE_WITH_OPEN_CHARGE', 'INACTIVE_PAID_IN_MONTH', 'ASAAS_CHARGE_WITHOUT_CONTRACT', 'ASAAS_DIVERGENCE'].includes(i.kind),
       )
     );
   });

@@ -322,6 +322,9 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
           where: {
             tenantId,
             contractId: { in: [...eligible.keys()] },
+            // Régua só cobra pela cobrança sincronizada do Asaas. Lançamento
+            // manual vencido ou duplicado é divergência para humano, nunca aviso.
+            asaasPaymentId: { not: null },
             status: { in: ['PENDING', 'OVERDUE'] },
             // Aviso de 3 dias antes pode ser devido para vencimento de até ~2 semanas
             dueDate: { lt: ymdToDate(addDays(cutoff, 16)) },
@@ -433,15 +436,17 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
       const scheduledDay = dateToYmd(notice.scheduledFor) ?? today;
       const noticeEntries = await this.prisma.financialEntry.findMany({
         where: { id: { in: notice.entryIds } },
-        select: { id: true, status: true },
+        select: { id: true, status: true, asaasPaymentId: true },
       });
       const allSettled = noticeEntries.length > 0 && noticeEntries.every((e) => !isOpenEntry(e));
+      const hasManualEntry = noticeEntries.some((e) => !e.asaasPaymentId);
       const noticeContracts = await this.prisma.contract.findMany({
         where: { id: { in: notice.contractIds } },
         select: { id: true, status: true, billingPaused: true },
       });
       let reason: string | null = null;
       if (allSettled) reason = 'paid';
+      else if (hasManualEntry) reason = 'asaas_divergence';
       else if (noticeContracts.length && noticeContracts.every((c) => !isContractActive(c))) reason = 'inactive';
       else if (noticeContracts.length && noticeContracts.every((c) => c.billingPaused)) reason = 'paused';
       else if (scheduledDay <= cutoff) reason = 'superseded';
@@ -559,6 +564,12 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
       }),
     ]);
     const openEntries = entries.filter(isOpenEntry);
+    if (openEntries.some((e) => !e.asaasPaymentId)) {
+      await this.pauseNoticeRow(notice, 'asaas_divergence');
+      throw new UnprocessableEntityException(
+        'Aviso incluía lançamento manual sem confirmação no Asaas: pausado por divergência, nada foi enviado.',
+      );
+    }
     if (!openEntries.length) {
       await this.pauseNoticeRow(notice, 'paid');
       throw new UnprocessableEntityException('Cobrança já paga ou cancelada: aviso pausado, nada foi enviado.');
