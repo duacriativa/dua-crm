@@ -196,6 +196,14 @@ test('nome não confirmado sai da mensagem sem apagar a linha', () => {
   assert.equal(fillVars('Oi!\nVi que vocês vendem {{canal_venda}}.', { canal_venda: '' }), 'Oi!');
 });
 
+test('nome de empresa não vira saudação: Aline/GLAMFITX e Mariana/Flora Minha', () => {
+  assert.equal(fillVars('Oi, {{primeiro_nome}}! Nossa conversa tá marcada', varsOf('GLAMFITX', null)), 'Oi! Nossa conversa tá marcada');
+  assert.equal(fillVars('Oi, {{primeiro_nome}}!', varsOf('Aline', null, {}, 'GLAMFITX')), 'Oi, Aline!');
+  assert.equal(fillVars('Oi, {{primeiro_nome}}!', varsOf('Aline (GLAMFITX)', null)), 'Oi, Aline!');
+  assert.equal(fillVars('Oi, {{primeiro_nome}}!', varsOf('Flora Minha', null, {}, 'Flora Minha')), 'Oi!');
+  assert.equal(fillVars('Oi, {{primeiro_nome}}!', varsOf('Mariana Elleri (Flora Minha)', null)), 'Oi, Mariana!');
+});
+
 test('passo "Já sabemos o nome?" e captureName passam na validação', () => {
   assert.ok(STEP_TYPES.includes('check_name'));
   const steps = sanitizeSteps([

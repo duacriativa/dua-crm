@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import {
   BILLING_TEMPLATES,
+  billingGreetingName,
+  firstName,
   addMonthsYmd,
   cancelledEntryDescription,
   classifyLifecycle,
@@ -30,6 +32,19 @@ import {
   ymdToDate,
 } from './billing-rules';
 import { QueueContract, QueueEntry, QueueNotice, buildQueue, monthFinancialTotals } from './billing-queue';
+
+test('saudação do Financeiro usa nome da pessoa, nunca da empresa', () => {
+  assert.equal(firstName('Flora Minha', 'Flora Minha'), 'pessoal');
+  assert.equal(firstName('Mariana Elleri (Flora Minha)'), 'Mariana');
+  // Ficha com responsável: Mariana, mesmo com contato ainda como Flora Minha
+  assert.equal(billingGreetingName({
+    profileName: 'Mariana Elleri', profileBrand: 'Flora Minha',
+    contactName: 'Flora Minha', clientName: 'Flora Minha',
+  }), 'Mariana');
+  // Sem pessoa confirmada: neutro, nunca a marca
+  assert.equal(billingGreetingName({ contactName: 'GLAMFITX', clientName: 'GLAMFITX' }), 'pessoal');
+  assert.equal(billingGreetingName({ contactName: 'Brenno', clientName: 'Allit' }), 'Brenno');
+});
 
 test('dia de vencimento combinado: fevereiro cai no último dia e março retoma', () => {
   assert.equal(dueDateForMonth('2026-12', 30), '2026-12-30');

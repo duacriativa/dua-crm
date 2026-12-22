@@ -211,7 +211,8 @@ model Contact {
   id              String         @id @default(cuid())
   tenantId        String
   tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  name            String
+  name            String         // nome da pessoa (saudação); cadastro antigo pode ter a empresa aqui
+  companyName     String?        // nome da empresa/marca, separado do nome da pessoa
   phone           String?        // formato E.164: +5511999999999
   instagramId     String?        // Instagram user ID
   instagramHandle String?

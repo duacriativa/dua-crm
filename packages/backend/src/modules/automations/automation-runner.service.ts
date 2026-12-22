@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { WhatsAppCloudService } from '../whatsapp-cloud/whatsapp-cloud.service';
 import { NotifyService } from '../notifications/notify.service';
 import { phoneVariants, toBrDigits } from '../../common/phone.util';
+import { greetingFirstName, looksLikeCompanyName, NEUTRAL_GREETING } from '../../common/person-name.util';
 import { MEETING_EVENTS, appUrl } from '../scheduling/scheduling.service';
 import { askClaude } from '../contacts/claude';
 import { loadAgentConfig } from '../ai-agent/agent-context';
@@ -436,7 +437,7 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
       if (contact) {
         const { primeiro_nome } = varsOf(contact.name, contact.phone);
         await this.notify({ ...run, conversationId: e.conversationId }, contact,
-          `${primeiro_nome === 'você' ? 'O contato' : primeiro_nome} respondeu depois que o bot tinha desistido. O bot retomou de onde parou.`);
+          `${primeiro_nome || 'O contato'} respondeu depois que o bot tinha desistido. O bot retomou de onde parou.`);
       }
     } catch (err: any) {
       this.logger.warn(`[Bots] Sessão ${run.id}: falha ao desfazer o "sem resposta": ${err.message}`);
@@ -562,10 +563,15 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`[Bots] Sessão ${run.id}: a resposta não parece um nome, segue sem gravar`);
       return null;
     }
-    const contact = await this.prisma.contact.findFirst({ where: { id: run.contactId, tenantId: run.tenantId }, select: { name: true } });
+    const contact = await this.prisma.contact.findFirst({ where: { id: run.contactId, tenantId: run.tenantId }, select: { name: true, companyName: true } });
     if (!contact) return null;
     const before = (contact.name || '').trim();
-    if (before !== name) await this.prisma.contact.update({ where: { id: run.contactId }, data: { name } });
+    if (before !== name) {
+      await this.prisma.contact.update({
+        where: { id: run.contactId },
+        data: { name, ...(!contact.companyName && looksLikeCompanyName(before) ? { companyName: before } : {}) },
+      });
+    }
     await this.prisma.activity.create({
       data: {
         tenantId: run.tenantId, contactId: run.contactId, conversationId, type: 'NOTE', authorName: 'Bot',
@@ -594,7 +600,9 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   /** O nome do contato é confiável? Veio do formulário ou o bot já perguntou e gravou. */
-  private async nameKnown(tenantId: string, contact: { id: string; email?: string | null; saleModel?: string | null; monthlyRevenue?: string | null; tags?: string[] | null }) {
+  private async nameKnown(tenantId: string, contact: { id: string; name?: string | null; companyName?: string | null; email?: string | null; saleModel?: string | null; monthlyRevenue?: string | null; tags?: string[] | null }) {
+    // Formulário com nome da empresa no campo nome (GLAMFITX) não confirma nome de pessoa: pergunta.
+    if (!greetingFirstName(contact.name, contact.companyName)) return false;
     if (nameFromForm(contact)) return true;
     const note = await this.prisma.activity.findFirst({
       where: { tenantId, contactId: contact.id, type: 'NOTE', authorName: 'Bot', content: { startsWith: NAME_NOTE_PREFIX } },
@@ -820,7 +828,7 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
         if (step.type === 'check_name') {
           const c = await this.prisma.contact.findFirst({
             where: { id: run.contactId, tenantId: run.tenantId },
-            select: { id: true, email: true, saleModel: true, monthlyRevenue: true, tags: true },
+            select: { id: true, name: true, companyName: true, email: true, saleModel: true, monthlyRevenue: true, tags: true },
           });
           i = indexOf(steps, c && (await this.nameKnown(run.tenantId, c)) ? step.onKnown : step.onUnknown, i);
           if (i !== END) await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepIndex: i } });
@@ -1069,7 +1077,7 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
       canal_venda: salesChannelPhrase(contact.saleModel),
       modelo_venda: contact.saleModel ?? '',
       faturamento: contact.monthlyRevenue ?? '',
-    });
+    }, contact.companyName);
     if (run.meetingId) Object.assign(vars, meetingVars(await this.meetingOf(run)));
     const needsAnswers = 'text' in step && /\{\{\s*respostas\s*\}\}/i.test(step.text);
     if (needsAnswers) vars.respostas = await this.answersOf(run.conversationId, run.startedAt);
@@ -1083,7 +1091,8 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
     if (!digits) throw new Error('Contato sem telefone.');
 
     // Bot que pergunta o nome: enquanto o nome não for confirmado, as mensagens saem sem ele
-    // ("Oi, {{primeiro_nome}}!" → "Oi!"), em vez de "Oi, Silvatecoo!". Template exige valor: segue com o do perfil.
+    // ("Oi, {{primeiro_nome}}!" → "Oi!"), em vez de "Oi, Silvatecoo!" ou "Oi, Glamfitx!".
+    // Template exige valor no parâmetro: sem nome de pessoa vai saudação neutra, nunca a empresa.
     const asksName = stepsOf(run.automation?.actions).some((s) => s.type === 'check_name');
     const textVars = asksName && !(await this.nameKnown(run.tenantId, contact)) ? { ...vars, nome: '', primeiro_nome: '' } : vars;
 
@@ -1103,7 +1112,7 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
 
     if (step.type === 'send_template') {
       const named = step.parameterFormat === 'NAMED';
-      const params = (step.params ?? []).map((p) => ({ key: p.key, text: fillVars(p.value, vars).trim() || vars.primeiro_nome }));
+      const params = (step.params ?? []).map((p) => ({ key: p.key, text: fillVars(p.value, textVars).trim() || NEUTRAL_GREETING }));
       const components = params.length
         ? [{ type: 'body', parameters: params.map((p) => ({ type: 'text', text: p.text, ...(named ? { parameter_name: p.key } : {}) })) }]
         : [];

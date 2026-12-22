@@ -8,6 +8,7 @@
  * humano aos 5 dias úteis. Modo de aprovação: nada sai sem aprovação e envio manual.
  * Pagamento orientado só por Pix, assinatura *Financeiro*: na primeira linha.
  */
+import { NEUTRAL_GREETING, templateGreetingName } from '../../common/person-name.util';
 
 // ─── Datas (dia civil "YYYY-MM-DD", sem fuso) ────────────────────────────────
 // Vencimento é um dia, não um instante: guardado à meia-noite UTC e devolvido como
@@ -347,8 +348,30 @@ export function formatDateBR(ymd: string): string {
   return `${d}/${m}/${y}`;
 }
 
-export function firstName(name: string | null | undefined): string {
-  return (name || '').trim().split(/\s+/)[0] || 'tudo bem';
+/**
+ * Saudação do aviso: primeiro nome da pessoa, nunca o nome da empresa.
+ * Sem nome de pessoa confirmado vai saudação neutra ("Oi, pessoal, tudo bem?"),
+ * em vez de chamar a Mariana de "Flora".
+ */
+export function firstName(name: string | null | undefined, companyName?: string | null): string {
+  return templateGreetingName(name, companyName);
+}
+
+/**
+ * Quem recebe a saudação: responsável da ficha (pessoa) primeiro, contato depois.
+ * Empresa do contrato/ficha entra só como referência para não saudar pela marca.
+ */
+export function billingGreetingName(input: {
+  profileName?: string | null;
+  profileBrand?: string | null;
+  contactName?: string | null;
+  contactCompanyName?: string | null;
+  clientName?: string | null;
+}): string {
+  const company = input.profileBrand ?? input.contactCompanyName ?? input.clientName ?? null;
+  const fromProfile = input.profileName ? templateGreetingName(input.profileName, company) : null;
+  if (fromProfile && fromProfile !== NEUTRAL_GREETING) return fromProfile;
+  return templateGreetingName(input.contactName, company);
 }
 
 export interface NoticeVariables {

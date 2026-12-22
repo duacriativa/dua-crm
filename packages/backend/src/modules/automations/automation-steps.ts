@@ -2,6 +2,7 @@
 // Cada passo tem um `id` estável; desvios ("ir para") apontam para esse id.
 // Textos aceitam {{nome}}, {{primeiro_nome}}, {{canal_venda}}, {{modelo_venda}}, {{faturamento}}, {{origem}} e {{respostas}}.
 // Nos bots de reunião também {{reuniao_data}}, {{reuniao_hora}}, {{meet}}, {{link_remarcar}} e {{link_agendamento}}.
+import { greetingFirstName, splitPersonCompany } from '../../common/person-name.util';
 
 /** Destino de um desvio: vazio = próximo passo, "end" = encerra o bot, senão o id de um passo. */
 export type StepTarget = string | undefined;
@@ -695,14 +696,21 @@ export function extractPersonName(text: string | null | undefined): string | nul
     .join(' ');
 }
 
-/** Variáveis dos textos: {{nome}}, {{primeiro_nome}} e as extras (canal_venda, faturamento, respostas…). */
-export function varsOf(name: string | null, phone: string | null, extra: Record<string, string> = {}): Record<string, string> {
+/**
+ * Variáveis dos textos: {{nome}}, {{primeiro_nome}} e as extras (canal_venda, faturamento, respostas…).
+ * Nome de empresa não vira saudação: sem nome de pessoa, {{nome}} sai vazio e o fillVars
+ * tira o nome da frase ("Oi, {{primeiro_nome}}!" vira "Oi!"), nunca "Oi, Glamfitx!".
+ */
+export function varsOf(
+  name: string | null,
+  phone: string | null,
+  extra: Record<string, string> = {},
+  companyName?: string | null,
+): Record<string, string> {
   const clean = (name || '').trim();
-  // Contato criado pelo WhatsApp sem nome fica com o número como nome
-  const real = clean && clean !== phone && !/^\+?[\d\s()-]+$/.test(clean) ? clean : '';
-  const first = real.split(/\s+/)[0] || '';
-  const cap = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : '';
-  return { nome: real || 'você', primeiro_nome: cap || 'você', ...extra };
+  const first = clean && clean !== phone ? greetingFirstName(clean, companyName) : null;
+  const person = first ? splitPersonCompany(clean).person : '';
+  return { nome: person, primeiro_nome: first ?? '', ...extra };
 }
 
 /**

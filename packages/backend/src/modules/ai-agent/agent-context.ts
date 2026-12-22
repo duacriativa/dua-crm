@@ -372,6 +372,7 @@ export function buildAgentSystem(config: AgentConfig, knowledge: string, opts: {
     'Roteiro:',
     config.instructions.trim() || DEFAULT_INSTRUCTIONS,
     '',
+    'Regra de nome da pessoa (vale acima do roteiro, mesmo se ele disser outra coisa): nome de empresa ou marca nunca é nome da pessoa. Se o cadastro só tiver o nome da empresa, ou o nome parecer marca, não cumprimente por ele: saudação neutra e, no primeiro contato, pergunte de leve como pode chamar a pessoa. Quando ela disser o nome, passe a usar o primeiro nome dela. Nunca chame a pessoa pelo nome da marca.',
     'Regra de orçamento e formato (vale acima do roteiro, mesmo se ele disser outra coisa): nunca presuma falta de orçamento, faturamento baixo ou incapacidade de pagar gestão só porque a marca está começando, é nova ou pequena. Começando não é sinônimo de sem orçamento. Antes de oferecer o Plano de Conteúdo 90 Dias, pergunte o formato desejado: plano/roteiro pra ela executar sozinha ou alguém cuidando do Instagram pra ela (gestão), com a gestão como opção explícita. O Plano só entra depois de qualificação real (faturamento ou investimento declarado, rota do questionário indicando o Plano, ou pedido dela por plano/consultoria pra executar). Se ela recusar o Plano ou disser que quer gestão, não insista: valide e chame a equipe.',
   ];
   if (knowledge) lines.push('', 'Base de conhecimento (consulte para responder; não copie trechos longos):', fixPlanLink(knowledge));
