@@ -14,6 +14,7 @@ import {
   dateToYmd,
   dueDateForMonth,
   formatBRL,
+  firstValidBrPhone,
   formatDateBR,
   groupEntriesForNotices,
   isContractActive,
@@ -209,9 +210,13 @@ export function divergentManualEntryIds(
   };
   const divergent = new Set<string>();
   for (const e of entries) {
-    if (e.asaasPaymentId || !isOpenEntry(e)) continue;
+    if (e.asaasPaymentId || e.status === 'CANCELLED') continue;
     const due = dateToYmd(e.dueDate) ?? '';
-    if (relatedAsaas(e).length || due < today) divergent.add(e.id);
+    const related = relatedAsaas(e);
+    // Manual pago duplicando cobrança Asaas do mesmo mês/valor não entra no recebido.
+    const paidDuplicate =
+      e.status === 'PAID' && related.some((a) => Math.abs(a.value - e.value) < 0.01);
+    if (paidDuplicate || (isOpenEntry(e) && (related.length || due < today))) divergent.add(e.id);
   }
   return divergent;
 }
@@ -246,8 +251,18 @@ export function buildQueue(input: {
   const profiles = input.profiles ?? [];
   const contacts = input.contacts ?? [];
 
-  const contractById = new Map(input.contracts.map((c) => [c.id, c]));
-  const divergentIds = divergentManualEntryIds(input.entries, input.contracts, today);
+  // Sync/órfãs podem repetir a mesma cobrança; contrato/cobrança contam uma vez.
+  const contractsInput = [...new Map(input.contracts.map((c) => [c.id, c])).values()];
+  const entryScore = (e: QueueEntry) => (e.contractId ? 2 : 0) + (e.invoiceUrl ? 1 : 0);
+  const entriesByKey = new Map<string, QueueEntry>();
+  for (const e of input.entries) {
+    const key = e.asaasPaymentId ? `asaas:${e.asaasPaymentId}` : `id:${e.id}`;
+    const prev = entriesByKey.get(key);
+    if (!prev || entryScore(e) > entryScore(prev)) entriesByKey.set(key, e);
+  }
+  const entriesInput = [...entriesByKey.values()];
+  const contractById = new Map(contractsInput.map((c) => [c.id, c]));
+  const divergentIds = divergentManualEntryIds(entriesInput, contractsInput, today);
   const isDivergent = (e: QueueEntry) => divergentIds.has(e.id);
   const groups = new Map<string, Group>();
   const groupOf = (key: string): Group => {
@@ -256,8 +271,8 @@ export function buildQueue(input: {
     return g;
   };
 
-  for (const c of input.contracts) groupOf(clientKeyOf(c)).contracts.push(c);
-  for (const e of input.entries) {
+  for (const c of contractsInput) groupOf(clientKeyOf(c)).contracts.push(c);
+  for (const e of entriesInput) {
     const contract = e.contractId ? contractById.get(e.contractId) : undefined;
     // Cobrança Asaas órfã entra no grupo do cliente Asaas, sem duplicar o cliente
     // ao lado do contrato vinculado ao mesmo customer.
@@ -378,13 +393,13 @@ export function buildQueue(input: {
   const openUntilMonthEnd = (e: QueueEntry) =>
     isOpenEntry(e) && !isDivergent(e) && (dateToYmd(e.dueDate) ?? '9999') <= monthEnd;
 
-  const monthEntries = input.entries.filter((e) => inMonth(e) && e.status !== 'CANCELLED' && entryCounted(e));
+  const monthEntries = entriesInput.filter((e) => inMonth(e) && e.status !== 'CANCELLED' && entryCounted(e));
   // Receita do mês não some porque o cliente inativou: pago no mês conta no recebido
   // mesmo fora do contratado (aparece como encerrado no mês nas inconsistências).
-  const receivedEntries = input.entries.filter((e) => inMonth(e) && e.status === 'PAID');
-  const openEntries = input.entries.filter((e) => openUntilMonthEnd(e) && entryCounted(e));
-  const inactiveContracts = input.contracts.filter((c) => !isContractActive(c));
-  const inactiveOpen = input.entries.filter((e) => {
+  const receivedEntries = entriesInput.filter((e) => inMonth(e) && e.status === 'PAID' && !isDivergent(e));
+  const openEntries = entriesInput.filter((e) => openUntilMonthEnd(e) && entryCounted(e));
+  const inactiveContracts = contractsInput.filter((c) => !isContractActive(c));
+  const inactiveOpen = entriesInput.filter((e) => {
     const c = e.contractId ? contractById.get(e.contractId) : undefined;
     return !!c && !isContractActive(c) && openUntilMonthEnd(e);
   });
@@ -421,7 +436,7 @@ export function buildQueue(input: {
   }
 
   const cards = {
-    contracted: round2(input.contracts.filter(counted).reduce((s, c) => s + c.monthlyValue, 0)),
+    contracted: round2(contractsInput.filter(counted).reduce((s, c) => s + c.monthlyValue, 0)),
     billedAsaas: round2(monthEntries.filter((e) => e.asaasPaymentId).reduce((s, e) => s + e.value, 0)),
     received: round2(receivedEntries.reduce((s, e) => s + e.value, 0)),
     receivedPix: round2(receivedEntries.filter((e) => receivedBucket(e.paymentMethod) === 'pix').reduce((s, e) => s + e.value, 0)),
@@ -431,7 +446,7 @@ export function buildQueue(input: {
     openUpcoming: round2(openEntries.filter((e) => (dateToYmd(e.dueDate) ?? '') >= today).reduce((s, e) => s + e.value, 0)),
     unlaunchedCount: unlaunchedContractIds.size,
     unlaunchedValue: round2(
-      input.contracts.filter((c) => unlaunchedContractIds.has(c.id)).reduce((s, c) => s + c.monthlyValue, 0),
+      contractsInput.filter((c) => unlaunchedContractIds.has(c.id)).reduce((s, c) => s + c.monthlyValue, 0),
     ),
     inactiveOpenCount: inactiveOpen.length,
     inactiveOpenValue: round2(inactiveOpen.reduce((s, e) => s + e.value, 0)),
@@ -469,12 +484,12 @@ export function buildQueue(input: {
       const billingPauseReason = relevant.find((c) => c.billingPaused)?.billingPauseReason ?? null;
 
       const withContact = g.contracts.find((c) => c.contactId);
-      const phoneRaw =
-        withContact?.contactPhone ||
-        g.contracts.find((c) => c.clientPhone)?.clientPhone ||
-        g.profile?.phone ||
-        g.contact?.phone ||
-        null;
+      const phoneCandidates = [
+        ...g.contracts.flatMap((c) => [c.contactPhone, c.clientPhone]),
+        g.profile?.phone,
+        g.contact?.phone,
+      ];
+      const phoneRaw = firstValidBrPhone(phoneCandidates) ?? phoneCandidates.find(Boolean) ?? null;
       const phone = normalizeBrPhone(phoneRaw) ?? phoneRaw;
       const contactName = withContact?.contactName ?? g.profile?.name ?? g.contact?.name ?? null;
       const email =
@@ -505,14 +520,17 @@ export function buildQueue(input: {
       const entries = [...g.entries]
         .sort((a, b) => (dateToYmd(a.dueDate) ?? '').localeCompare(dateToYmd(b.dueDate) ?? ''));
       const open = entries.filter(openUntilMonthEnd);
-      const monthPaid = entries.filter((e) => inMonth(e) && e.status === 'PAID');
+      const monthPaid = entries.filter((e) => inMonth(e) && e.status === 'PAID' && !isDivergent(e));
       const notices = [...g.notices].sort((a, b) => (iso(b.createdAt) ?? '').localeCompare(iso(a.createdAt) ?? ''));
       const lastNotice = notices[0] ?? null;
 
       const openMonth = open.filter(inMonth);
       const openOld = open.filter((e) => (dateToYmd(e.dueDate) ?? '') < monthStart);
       const totals = {
-        contracted: round2(g.contracts.filter(counted).reduce((s, c) => s + c.monthlyValue, 0)),
+        contracted: round2(
+          [...new Map(g.contracts.filter(counted).map((c) => [`${c.serviceType}|${c.monthlyValue}|${c.dueDay ?? ''}|${c.status}`, c])).values()]
+            .reduce((s, c) => s + c.monthlyValue, 0),
+        ),
         billed: round2(entries.filter((e) => inMonth(e) && e.asaasPaymentId && e.status !== 'CANCELLED').reduce((s, e) => s + e.value, 0)),
         received: round2(monthPaid.reduce((s, e) => s + e.value, 0)),
         open: round2(open.reduce((s, e) => s + e.value, 0)),
@@ -958,7 +976,7 @@ export function buildQueue(input: {
           linked: !!c.asaasCustomerId,
           asaasCustomerId: c.asaasCustomerId,
           contactId: c.contactId,
-          phone: normalizeBrPhone(c.contactPhone || c.clientPhone) ?? c.contactPhone ?? c.clientPhone,
+          phone: firstValidBrPhone([c.contactPhone, c.clientPhone]) ?? c.contactPhone ?? c.clientPhone,
           billingPaused: c.billingPaused,
           inactiveAt: iso(c.inactiveAt ?? c.cancelledAt),
           inactiveReason: c.inactiveReason ?? c.cancellationReason,
@@ -1041,6 +1059,22 @@ export function buildQueue(input: {
   });
   // Contagem do cabeçalho = flags visíveis na lista devolvida (filtro aplicado e
   // deduplicadas), nunca o total global escondido atrás do filtro de status.
+  // Cards seguem o filtro de status e somam clientes já agrupados/deduplicados:
+  // segundo contrato conta uma vez, manual divergente e cobrança repetida fora.
+  cards.contracted = round2(included.reduce((s, c) => s + c.totals.contracted, 0));
+  if (statusFilter === 'inactive') cards.billedAsaas = round2(included.reduce((s, c) => s + c.totals.billed, 0));
+  cards.received = round2(included.reduce((s, c) => s + c.totals.received, 0));
+  const includedReceived = included.flatMap((c) => c.entries).filter((e) => inMonth(e as any) && e.status === 'PAID' && !e.divergent);
+  cards.receivedPix = round2(includedReceived.filter((e) => receivedBucket(e.paymentMethod) === 'pix').reduce((s, e) => s + e.value, 0));
+  cards.receivedCash = round2(includedReceived.filter((e) => receivedBucket(e.paymentMethod) === 'cash').reduce((s, e) => s + e.value, 0));
+  cards.receivedOther = round2(includedReceived.filter((e) => receivedBucket(e.paymentMethod) === 'other').reduce((s, e) => s + e.value, 0));
+  cards.openOverdue = round2(included.filter((c) => c.active || !c.contracts.length).reduce((s, c) => s + c.totals.overdue, 0));
+  cards.openUpcoming = round2(included.filter((c) => c.active || !c.contracts.length).reduce((s, c) => s + c.totals.upcoming, 0));
+  const includedUnlaunched = contractsInput.filter(
+    (c) => unlaunchedContractIds.has(c.id) && included.some((client) => client.contracts.some((ct) => ct.id === c.id)),
+  );
+  cards.unlaunchedCount = includedUnlaunched.length;
+  cards.unlaunchedValue = round2(includedUnlaunched.reduce((s, c) => s + c.monthlyValue, 0));
   cards.inconsistencyCount = included.reduce((s, c) => s + c.inconsistencies.length, 0);
   (cards as any).inconsistencyClientCount = included.filter((c) => c.inconsistencies.length > 0).length;
   const includedKeys = new Set(included.map((c) => c.key));

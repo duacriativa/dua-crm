@@ -4,6 +4,7 @@
 export function toBrDigits(phone: string) {
   let digits = (phone || '').replace(/\D/g, '');
   if ((digits.length === 10 || digits.length === 11) && !digits.startsWith('55')) digits = '55' + digits;
+  if (/^55[1-9]\d[6-9]\d{7}$/.test(digits)) digits = `${digits.slice(0, 4)}9${digits.slice(4)}`;
   return digits;
 }
 
@@ -30,5 +31,6 @@ export function formatPhone(phone: string): string {
   let cleaned = phone.replace(/\D/g, '');
   if (cleaned.startsWith('0') && cleaned.length > 10) cleaned = cleaned.substring(1);
   if ((cleaned.length === 10 || cleaned.length === 11) && !cleaned.startsWith('55')) cleaned = '55' + cleaned;
+  if (/^55[1-9]\d[6-9]\d{7}$/.test(cleaned)) cleaned = `${cleaned.slice(0, 4)}9${cleaned.slice(4)}`;
   return cleaned;
 }
