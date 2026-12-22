@@ -174,6 +174,31 @@ describe('lembrete quando o cliente some', () => {
     assert.equal(followUpHourOk(Date.UTC(2026, 11, 10, 2, 0)), false); // 23h
     assert.equal(followUpHourOk(Date.UTC(2026, 11, 10, 10, 30)), false); // 7h30
   });
+  it('com call futura marcada, não cobra qualificação antes da véspera', () => {
+    const quiet = { ...base, lastAt: now - 2 * H, lastInboundAt: now - 2 * H };
+    // Reunião em 3 dias: silêncio nenhum vira cobrança
+    assert.equal(followUpDue({ ...quiet, meetingStartAt: now + 3 * 24 * H, meetingStatus: 'SCHEDULED' }), null);
+    assert.equal(followUpDue({ ...quiet, nudges: 1, lastAt: now - 20 * H, lastInboundAt: now - 21 * H, meetingStartAt: now + 3 * 24 * H, meetingStatus: 'SCHEDULED' }), null);
+  });
+  it('na véspera ou no dia da call, um lembrete só', () => {
+    // Caso Rafael: terça 22/12 8h01, reunião quarta 23/12 14h15 (Brasília)
+    const eve = Date.UTC(2026, 11, 22, 11, 1);
+    const meetingAt = Date.UTC(2026, 11, 23, 17, 15);
+    const quiet = { now: eve, cfg: DEFAULT_FOLLOW_UP, lastIsAi: true, nudges: 0, lastAt: eve - 8 * H, lastInboundAt: eve - 9 * H, meetingStartAt: meetingAt, meetingStatus: 'SCHEDULED' };
+    assert.equal(followUpDue(quiet), 1);
+    // Já lembrou uma vez: não cobra de novo
+    assert.equal(followUpDue({ ...quiet, nudges: 1 }), null);
+    // No dia da reunião também vale, se ainda não lembrou
+    const dayOf = Date.UTC(2026, 11, 23, 11, 0);
+    assert.equal(followUpDue({ ...quiet, now: dayOf, lastAt: dayOf - 2 * H, lastInboundAt: dayOf - 3 * H }), 1);
+  });
+  it('sem call, cancelada ou passada: follow-up normal', () => {
+    const quiet = { ...base, lastAt: now - 2 * H, lastInboundAt: now - 2 * H };
+    assert.equal(followUpDue(quiet), 1);
+    assert.equal(followUpDue({ ...quiet, meetingStartAt: now + 3 * 24 * H, meetingStatus: 'CANCELLED' }), 1);
+    assert.equal(followUpDue({ ...quiet, meetingStartAt: now - 24 * H, meetingStatus: 'SCHEDULED' }), 1);
+    assert.equal(followUpDue({ ...quiet, meetingStartAt: now - 24 * H, meetingStatus: 'COMPLETED' }), 1);
+  });
 });
 
 import { dropRepeats } from './agent-context';
@@ -329,6 +354,9 @@ describe('agenda na conversa', () => {
     assert.ok(p.includes('H1: sexta, 18/12, às 9h') && p.includes('[MARCAR:H1'));
     const q = bookingPrompt({ slots: [], bookingUrl: 'https://x', scheduledLabel: 'qui., 18/12 às 10:00' });
     assert.ok(q.includes('já tem reunião marcada') && !q.includes('H1'));
+    // Call marcada: qualificação acabou, sem pergunta nova nem tarefa antes da reunião
+    assert.ok(q.includes('não faça pergunta nova de qualificação'));
+    assert.ok(p.includes('nada de pergunta nova de qualificação'));
     assert.equal(bookingPrompt({ slots: [], bookingUrl: 'https://x' }), '');
   });
 });
