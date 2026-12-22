@@ -12,6 +12,8 @@ import { callAgent, recordUsage } from './agent-llm';
 import { recordGap } from './gaps';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { AiSlot, bookingPrompt, extractBooking, pickAiSlots, slotLabel } from './agent-booking';
+import { greetingFirstName, looksLikeCompanyName } from '../../common/person-name.util';
+import { extractPersonName, NAME_NOTE_PREFIX } from '../automations/automation-steps';
 
 /** Espera o cliente terminar de mandar (várias mensagens seguidas viram uma resposta só). */
 const DEBOUNCE_MS = 8_000;
@@ -301,8 +303,19 @@ ${ask} Responda só com o texto do balão.`,
       loadAgentConfig(this.prisma, conv.tenantId),
       loadKnowledgeText(this.prisma, conv.tenantId),
     ]);
+    // Nome informado na conversa vira nome da pessoa no cadastro, empresa vai para o campo dela.
+    // Sem isso a Aline dizia o nome para a IA e o template seguinte saía "Oi, Glamfitx!".
+    const personName = await this.savePersonNameFromChat(conv, recent).catch((err) => {
+      this.logger.warn(`Conversa ${conversationId}: não gravou o nome da pessoa (${err.message})`);
+      return null;
+    });
     const transcript = buildTranscript(recent, config.name);
-    const profile = conv.contact.name ? `\nNome no perfil do cliente: ${conv.contact.name} (use o primeiro nome com naturalidade; se parecer nome de loja, empresa ou apelido estranho, não use e, no primeiro contato, pergunte de leve como pode chamar a pessoa).` : '';
+    const greeting = personName ?? greetingFirstName(conv.contact.name, conv.contact.companyName);
+    const company = conv.contact.companyName
+      ?? (looksLikeCompanyName(conv.contact.name) ? conv.contact.name : null);
+    const profile = greeting
+      ? `\nNome da pessoa: ${greeting}${company ? `, da empresa ${company}` : ''} (use o primeiro nome dela com naturalidade; nunca chame a pessoa pelo nome da empresa).`
+      : `\nNome da pessoa ainda não confirmado${company ? `; o cadastro só tem o nome da empresa, ${company}` : ''}. Não cumprimente pelo nome da empresa: saudação neutra e, no primeiro contato, pergunte de leve como pode chamar a pessoa.`;
     const facts = contactFacts(conv.contact);
     // "digitando…" enquanto a IA pensa a resposta
     if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
@@ -382,6 +395,49 @@ ${ask} Responda só com o texto do balão.`,
     if (handoff) {
       await this.stop(conversationId, 'handoff', unknown ? 'unknown' : undefined, transcript + bubbles.map((b) => `\n${config.name}: ${b}`).join(''));
     }
+  }
+
+  /**
+   * Grava o nome da pessoa dito na conversa quando o cadastro só tem a empresa.
+   * Só lê a resposta logo depois de a IA perguntar o nome, ou frase de apresentação
+   * ("me chamo Aline", "sou a Aline"). Empresa antiga vai para companyName.
+   */
+  private async savePersonNameFromChat(
+    conv: { id: string; tenantId: string; contactId: string; contact: { name: string; companyName?: string | null } },
+    recent: { direction: string; content: string | null; transcription?: string | null }[],
+  ): Promise<string | null> {
+    if (greetingFirstName(conv.contact.name, conv.contact.companyName)) return null;
+    let found: string | null = null;
+    for (let i = 0; i < recent.length; i++) {
+      const msg = recent[i];
+      if (msg.direction !== 'INBOUND') continue;
+      const text = (msg.content || msg.transcription || '').trim();
+      if (!text) continue;
+      const prevOut = [...recent.slice(0, i)].reverse().find((m) => m.direction === 'OUTBOUND');
+      const askedName = /como (posso|posso te|te) chamar|como (você|vc) se chama|qual (é )?o seu nome|seu nome/i
+        .test(prevOut?.content || '');
+      const intro = /\b(me chamo|meu nome (é|eh)|pode me chamar de|me chama de|sou (o |a )|aqui (é|eh) (o |a ))/i.test(text);
+      if (!askedName && !intro) continue;
+      found = extractPersonName(text) ?? found;
+    }
+    if (!found) return null;
+    const before = (conv.contact.name || '').trim();
+    await this.prisma.contact.update({
+      where: { id: conv.contactId },
+      data: {
+        name: found,
+        ...(!conv.contact.companyName && looksLikeCompanyName(before) ? { companyName: before } : {}),
+      },
+    });
+    await this.prisma.activity.create({
+      data: {
+        tenantId: conv.tenantId, contactId: conv.contactId, conversationId: conv.id,
+        type: 'NOTE', authorName: 'Bot',
+        content: `${NAME_NOTE_PREFIX} ${found}${before && before !== found ? ` (antes: ${before.slice(0, 120)})` : ''}`,
+      },
+    }).catch(() => undefined);
+    conv.contact.name = found;
+    return found.split(/\s+/)[0];
   }
 
   private async send(

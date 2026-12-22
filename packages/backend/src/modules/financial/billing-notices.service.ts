@@ -29,7 +29,7 @@ import {
   contractMatchesContact,
   currentStage,
   dateToYmd,
-  firstName,
+  billingGreetingName,
   formatBRL,
   formatDateBR,
   groupEntriesForNotices,
@@ -131,7 +131,7 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
       this.prisma.contract.findMany({
         where: { tenantId },
         orderBy: [{ clientName: 'asc' }, { serviceType: 'asc' }],
-        include: { contact: { select: { id: true, name: true, phone: true, email: true } } },
+        include: { contact: { select: { id: true, name: true, companyName: true, phone: true, email: true } } },
       }),
       this.prisma.financialEntry.findMany({
         where: {
@@ -308,7 +308,7 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
 
     const contracts = await this.prisma.contract.findMany({
       where: { tenantId, status: 'ACTIVE' },
-      include: { contact: { select: { id: true, name: true, phone: true, email: true } } },
+      include: { contact: { select: { id: true, name: true, companyName: true, phone: true, email: true } } },
     });
     const eligible = new Map<string, { contract: (typeof contracts)[number]; phone: string; clientKey: string }>();
     for (const contract of contracts) {
@@ -337,6 +337,15 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
       entries.map((entry) => ({ entry, clientKey: eligible.get(entry.contractId!)!.clientKey })),
     );
 
+    const eligibleContactIds = [...new Set([...eligible.values()].map((e) => e.contract.contactId).filter(Boolean) as string[])];
+    const profiles = eligibleContactIds.length
+      ? await this.prisma.clientProfile.findMany({
+          where: { tenantId, contactId: { in: eligibleContactIds } },
+          select: { contactId: true, name: true, brand: true },
+        })
+      : [];
+    const profileByContact = new Map(profiles.map((pr) => [pr.contactId, pr]));
+
     const existing = await this.prisma.billingNotice.findMany({
       where: {
         tenantId,
@@ -362,9 +371,16 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
       const groupContracts = group.contractIds.map((id) => eligible.get(id)!).filter(Boolean);
       const main = groupContracts[0];
       const recipientName = main.contract.contact?.name ?? main.contract.clientName;
+      const profile = main.contract.contactId ? profileByContact.get(main.contract.contactId) : undefined;
       const amount = round2(group.amount);
       const vars = {
-        nome: firstName(recipientName),
+        nome: billingGreetingName({
+          profileName: profile?.name,
+          profileBrand: profile?.brand,
+          contactName: main.contract.contact?.name,
+          contactCompanyName: main.contract.contact?.companyName,
+          clientName: main.contract.clientName,
+        }),
         valor: formatBRL(amount),
         data: formatDateBR(group.dueDate),
         link: linkVariable(group.invoiceUrls),
@@ -561,7 +577,7 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
       this.prisma.financialEntry.findMany({ where: { id: { in: notice.entryIds }, tenantId } }),
       this.prisma.contract.findMany({
         where: { id: { in: notice.contractIds }, tenantId },
-        include: { contact: { select: { id: true, name: true, phone: true, email: true } } },
+        include: { contact: { select: { id: true, name: true, companyName: true, phone: true, email: true } } },
       }),
     ]);
     const openEntries = entries.filter(isOpenEntry);
@@ -640,8 +656,20 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
     await this.disableAiAndBots(tenantId, contact.id, conversation.id);
 
     const recipientName = main.contact?.name ?? notice.recipientName ?? main.clientName;
+    const profile = main.contactId
+      ? await this.prisma.clientProfile.findFirst({
+          where: { tenantId, contactId: main.contactId },
+          select: { name: true, brand: true },
+        })
+      : null;
     const vars = {
-      nome: firstName(recipientName),
+      nome: billingGreetingName({
+        profileName: profile?.name,
+        profileBrand: profile?.brand,
+        contactName: main.contact?.name,
+        contactCompanyName: main.contact?.companyName,
+        clientName: main.clientName,
+      }),
       valor: formatBRL(notice.amount),
       data: formatDateBR(dateToYmd(notice.dueDate)!),
       link: linkVariable(invoiceUrls),

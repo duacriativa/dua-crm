@@ -92,6 +92,11 @@ describe('não soube responder', () => {
     assert.equal(r.unknown, false);
     assert.equal(r.handoff, true);
   });
+  it('regra de nome: empresa nunca é nome da pessoa, pergunta o nome', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes('nome de empresa ou marca nunca é nome da pessoa'));
+    assert.ok(sys.includes('pergunte de leve como pode chamar a pessoa'));
+  });
   it('o prompt do chat explica as duas marcas', () => {
     const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
     assert.ok(sys.includes(UNKNOWN_TAG) && sys.includes(HANDOFF_TAG));
