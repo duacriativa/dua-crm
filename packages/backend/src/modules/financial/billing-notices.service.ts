@@ -41,6 +41,7 @@ import {
   manualEntryCancellationBlock,
   monthBounds,
   nineAmFortaleza,
+  firstValidBrPhone,
   normalizeBrPhone,
   normalizeName,
   noticeDedupeKey,
@@ -586,7 +587,7 @@ export class BillingNoticesService implements OnModuleInit, OnModuleDestroy {
     if (!main || contracts.some((c) => !isContractActive(c) || c.billingPaused || !c.asaasCustomerId)) {
       throw new UnprocessableEntityException('Cliente inativo, pausado ou sem vínculo com o Asaas: aviso não enviado.');
     }
-    const phone = normalizeBrPhone(main.contact?.phone || main.clientPhone || notice.phone);
+    const phone = firstValidBrPhone([main.contact?.phone, main.clientPhone, notice.phone]);
     if (!phone) throw new UnprocessableEntityException('Telefone de WhatsApp ausente ou inválido: aviso não enviado.');
     const invoiceUrls = [...new Set(openEntries.map((e) => e.invoiceUrl).filter(Boolean) as string[])];
     if (!invoiceUrls.length) {

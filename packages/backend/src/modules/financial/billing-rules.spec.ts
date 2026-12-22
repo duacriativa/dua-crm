@@ -249,7 +249,7 @@ const contract = (over: Partial<QueueContract>): QueueContract => ({
   ...over,
 });
 const entry = (over: Partial<QueueEntry>): QueueEntry => ({
-  id: 'e', contractId: 'c', asaasPaymentId: 'pay', asaasCustomerId: 'cus',
+  id: 'e', contractId: 'c', asaasPaymentId: `pay-${over.id ?? 'e'}`, asaasCustomerId: 'cus',
   invoiceUrl: 'https://exemplo/fatura', billingType: 'PIX', paymentMethod: 'PIX',
   description: 'Mensalidade', value: 1000, status: 'PENDING', dueDate: '2026-12-20',
   paidAt: null, clientName: 'Cliente', ...over,
@@ -658,4 +658,52 @@ test('fila: divergência CRM x Asaas prioriza Asaas e não cobra manual duplicad
   assert.equal(queue.cards.openOverdue, 2000);
   assert.equal(queue.cards.openUpcoming, 1800 + 2450);
   assert.equal(queue.cards.inactiveOpenValue, 0);
+});
+
+test('telefone: nono dígito preservado, inserido uma vez e cadastro válido vence truncado', () => {
+  assert.equal(normalizeBrPhone('+55 85 9 8765-5272'), '+5585987655272');
+  assert.equal(normalizeBrPhone('85 8765-5272'), '+5585987655272');
+  assert.equal(normalizeBrPhone('+558587655272'), '+5585987655272');
+  assert.equal(normalizeBrPhone('85 4002-8922'), '+558540028922'); // fixo sem 9 inventado
+  const contracts = [
+    contract({ id: 'c-hiane', clientName: 'Marca Sinal Exemplo', contactPhone: '8587655272', clientPhone: '8587655272', asaasCustomerId: 'cus-sinal', monthlyValue: 704 }),
+    contract({ id: 'c-truncado', clientName: 'Truncado Exemplo', contactPhone: '123', clientPhone: '123', asaasCustomerId: 'cus-truncado', monthlyValue: 500 }),
+  ];
+  const entries = [
+    entry({ id: 'e-hiane', contractId: 'c-hiane', asaasCustomerId: 'cus-sinal', value: 704, dueDate: '2026-12-18', clientName: 'Marca Sinal Exemplo' }),
+    entry({ id: 'e-truncado', contractId: 'c-truncado', asaasCustomerId: 'cus-truncado', value: 500, dueDate: '2026-12-20', clientName: 'Truncado Exemplo' }),
+  ];
+  const profiles = [
+    { id: 'p-truncado', contactId: 'ct-truncado', clientStatus: 'ACTIVE', name: 'Contato Truncado', brand: 'Truncado Exemplo', legalName: null, email: null, phone: '+55 85 98765-4321' },
+  ];
+  const queue = buildQueue({ month: '2026-12', today: '2026-12-21', now: new Date('2026-12-21T15:00:00Z'), statusFilter: 'active', contracts, entries, notices: [], profiles });
+  assert.equal(queue.clients.find((c) => c.key === 'asaas:cus-sinal')!.phone, '+5585987655272');
+  const truncado = queue.clients.find((c) => c.key === 'asaas:cus-truncado')!;
+  assert.equal(truncado.phone, '+5585987654321');
+  assert.ok(!truncado.inconsistencies.some((i) => i.kind === 'INVALID_PHONE'));
+});
+
+test('totais: filtro, duplicidades e manual pago divergente reconciliam', () => {
+  const contracts = [
+    contract({ id: 'c1', clientName: 'Dois Serviços Exemplo', asaasCustomerId: 'cus-dois', monthlyValue: 2000, dueDay: 20 }),
+    contract({ id: 'c2', clientName: 'Dois Serviços Exemplo', asaasCustomerId: 'cus-dois', serviceType: 'PAID_TRAFFIC', monthlyValue: 1000, dueDay: 20 }),
+    contract({ id: 'c3', clientName: 'Sem Lançamento Exemplo', asaasCustomerId: 'cus-sem', monthlyValue: 700, dueDay: 20 }),
+    contract({ id: 'c4', clientName: 'Inativa Exemplo', asaasCustomerId: 'cus-inativa', status: 'FINISHED', inactiveAt: '2026-10-01', monthlyValue: 5000 }),
+  ];
+  const entries = [
+    entry({ id: 'a1', asaasPaymentId: 'pay-1', contractId: 'c1', asaasCustomerId: 'cus-dois', value: 2000, status: 'PAID', dueDate: '2026-12-20', paidAt: '2026-12-20', clientName: 'Dois Serviços Exemplo' }),
+    entry({ id: 'a1-orfã', asaasPaymentId: 'pay-1', contractId: null, asaasCustomerId: 'cus-dois', value: 2000, status: 'PAID', dueDate: '2026-12-20', paidAt: '2026-12-20', clientName: 'Dois Serviços Exemplo' }),
+    entry({ id: 'm1-pago', asaasPaymentId: null, contractId: 'c1', asaasCustomerId: 'cus-dois', value: 2000, status: 'PAID', dueDate: '2026-12-20', paidAt: '2026-12-20', clientName: 'Dois Serviços Exemplo' }),
+    entry({ id: 'a2', asaasPaymentId: 'pay-2', contractId: 'c2', asaasCustomerId: 'cus-dois', value: 1000, dueDate: '2026-12-20', clientName: 'Dois Serviços Exemplo' }),
+    entry({ id: 'a-inativa', asaasPaymentId: 'pay-inativa', contractId: 'c4', asaasCustomerId: 'cus-inativa', value: 5000, status: 'PAID', dueDate: '2026-12-10', paidAt: '2026-12-10', clientName: 'Inativa Exemplo' }),
+  ];
+  const active = buildQueue({ month: '2026-12', today: '2026-12-21', now: new Date('2026-12-21T15:00:00Z'), statusFilter: 'active', contracts, entries, notices: [] });
+  assert.equal(active.cards.contracted, 3700);
+  assert.equal(active.cards.received, 7000); // receita inativa preservada fora do contratado ativo
+  assert.equal(active.cards.openOverdue, 1000);
+  assert.equal(active.cards.unlaunchedValue, 700);
+  assert.equal(active.cards.contracted, 2000 + active.cards.openOverdue + active.cards.openUpcoming + active.cards.unlaunchedValue);
+  const inactive = buildQueue({ month: '2026-12', today: '2026-12-21', now: new Date('2026-12-21T15:00:00Z'), statusFilter: 'inactive', contracts, entries, notices: [] });
+  assert.equal(inactive.cards.contracted, 0);
+  assert.equal(inactive.cards.received, 5000);
 });

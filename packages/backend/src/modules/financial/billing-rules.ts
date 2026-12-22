@@ -373,7 +373,19 @@ export function brDigits(phone: string | null | undefined): string {
   let digits = (phone || '').replace(/\D/g, '');
   if (digits.startsWith('0') && digits.length > 10) digits = digits.slice(1);
   if ((digits.length === 10 || digits.length === 11) && !digits.startsWith('55')) digits = '55' + digits;
+  // Celular antigo/truncado sem o nono dígito: 55 + DDD + [6-9] + 7 dígitos.
+  // Insere o 9 uma vez; fixo (começa 2-5) e celular já com 9 ficam intactos.
+  if (/^55[1-9]\d[6-9]\d{7}$/.test(digits)) digits = `${digits.slice(0, 4)}9${digits.slice(4)}`;
   return digits;
+}
+
+/** Primeiro telefone válido entre fontes; fonte truncada não esconde cadastro válido. */
+export function firstValidBrPhone(phones: (string | null | undefined)[]): string | null {
+  for (const phone of phones) {
+    const normalized = normalizeBrPhone(phone);
+    if (normalized) return normalized;
+  }
+  return null;
 }
 
 /** Telefone brasileiro discável no WhatsApp: 55 + DDD válido + celular (9) ou fixo (8). */
@@ -492,7 +504,7 @@ export function contractEligibleForBilling(
   c: ContractLike,
   contactPhone?: string | null,
 ): { ok: boolean; reason: string | null; phone: string | null } {
-  const phone = normalizeBrPhone(contactPhone || c.clientPhone || null);
+  const phone = firstValidBrPhone([contactPhone, c.clientPhone]);
   if (!isContractActive(c)) return { ok: false, reason: 'inactive', phone };
   if (c.billingPaused) return { ok: false, reason: 'paused', phone };
   if (!c.asaasCustomerId) return { ok: false, reason: 'unlinked', phone };
