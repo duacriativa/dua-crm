@@ -3,9 +3,9 @@ import { authFetch } from "@/lib/auth-fetch";
 
 import {
   TrendingUp, Users, DollarSign, Activity, ArrowUpRight, ArrowDownRight, Sparkles, RefreshCw, Trophy, Target,
-  Megaphone, CalendarCheck, Filter, FileText, Clock, Wallet, MousePointerClick, Receipt,
+  Megaphone, CalendarCheck, Filter, FileText, Clock, Wallet, MousePointerClick, Receipt, Calendar, ChevronDown, Check,
 } from "lucide-react";
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 const API_URL = "";
@@ -13,7 +13,7 @@ function getToken() { return typeof window !== "undefined" ? localStorage.getIte
 function authHeaders() { return { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` }; }
 
 const HIDE_KEY = "dua-crm-ocultar-valores";
-const PERIOD_KEY = "dua-crm-dashboard-periodo";
+const PERIOD_KEY = "dua-crm-dashboard-periodo-v2"; // v2: padrão passa a ser Mês atual
 const MASK = "R$ •••";
 
 function fmt(v: number) {
@@ -25,21 +25,60 @@ const fmtDays = (v: number | null | undefined) => (v === null || v === undefined
 const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
 // ── Período (dias no horário de Brasília, UTC-3 fixo) ──
-type Preset = "hoje" | "ontem" | "7d" | "30d" | "custom";
-const PRESETS: { key: Preset; label: string }[] = [
-  { key: "hoje", label: "Hoje" }, { key: "ontem", label: "Ontem" }, { key: "7d", label: "Últimos 7 dias" },
-  { key: "30d", label: "Últimos 30 dias" }, { key: "custom", label: "Personalizado" },
+// Seletor em uma pílula só, estilo Nuvemshop: atual, passado e últimos.
+type Preset =
+  | "hoje" | "ontem" | "semana-atual" | "mes-atual" | "trimestre-atual" | "ano-atual"
+  | "semana-passada" | "mes-passado" | "trimestre-passado" | "ano-passado"
+  | "7d" | "30d" | "90d" | "ultimo-ano" | "custom";
+const PRESET_GROUPS: { label: string; options: { key: Preset; label: string }[] }[] = [
+  { label: "Período atual", options: [
+    { key: "hoje", label: "Hoje" }, { key: "ontem", label: "Ontem" },
+    { key: "semana-atual", label: "Semana atual" }, { key: "mes-atual", label: "Mês atual" },
+    { key: "trimestre-atual", label: "Trimestre atual" }, { key: "ano-atual", label: "Ano atual" },
+  ] },
+  { label: "Período passado", options: [
+    { key: "semana-passada", label: "Semana passada" }, { key: "mes-passado", label: "Mês passado" },
+    { key: "trimestre-passado", label: "Trimestre passado" }, { key: "ano-passado", label: "Ano passado" },
+  ] },
+  { label: "Últimos", options: [
+    { key: "7d", label: "Últimos 7 dias" }, { key: "30d", label: "Últimos 30 dias" },
+    { key: "90d", label: "Últimos 90 dias" }, { key: "ultimo-ano", label: "Último ano" },
+    { key: "custom", label: "Personalizado" },
+  ] },
 ];
+const PRESET_LABEL = Object.fromEntries(PRESET_GROUPS.flatMap((g) => g.options.map((o) => [o.key, o.label]))) as Record<Preset, string>;
 const todayBR = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 function addDays(d: string, n: number) {
   const t = new Date(`${d}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10);
 }
+const ymd = (y: number, m: number, d: number) =>
+  `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 function presetRange(p: Preset): [string, string] {
   const t = todayBR();
-  if (p === "hoje") return [t, t];
-  if (p === "ontem") return [addDays(t, -1), addDays(t, -1)];
-  if (p === "30d") return [addDays(t, -29), t];
-  return [addDays(t, -6), t];
+  const [y, m] = t.split("-").map(Number);
+  const dow = new Date(`${t}T12:00:00Z`).getUTCDay(); // 0 dom … 6 sáb
+  const monday = addDays(t, -((dow + 6) % 7)); // semana começa na segunda
+  const quarterStartMonth = Math.floor((m - 1) / 3) * 3 + 1;
+  switch (p) {
+    case "hoje": return [t, t];
+    case "ontem": return [addDays(t, -1), addDays(t, -1)];
+    case "semana-atual": return [monday, t];
+    case "mes-atual": return [ymd(y, m, 1), t];
+    case "trimestre-atual": return [ymd(y, quarterStartMonth, 1), t];
+    case "ano-atual": return [ymd(y, 1, 1), t];
+    case "semana-passada": return [addDays(monday, -7), addDays(monday, -1)];
+    case "mes-passado": return [ymd(m === 1 ? y - 1 : y, m === 1 ? 12 : m - 1, 1), addDays(ymd(y, m, 1), -1)];
+    case "trimestre-passado": {
+      const end = addDays(ymd(y, quarterStartMonth, 1), -1);
+      const [ey, em] = end.split("-").map(Number);
+      return [ymd(ey, Math.floor((em - 1) / 3) * 3 + 1, 1), end];
+    }
+    case "ano-passado": return [ymd(y - 1, 1, 1), ymd(y - 1, 12, 31)];
+    case "30d": return [addDays(t, -29), t];
+    case "90d": return [addDays(t, -89), t];
+    case "ultimo-ano": return [addDays(t, -364), t];
+    default: return [addDays(t, -6), t]; // 7d e custom (custom usa as datas escolhidas)
+  }
 }
 
 // ── Comparação com o período anterior ──
@@ -132,13 +171,28 @@ const chip = "px-2.5 py-1 rounded-full bg-muted/60 border border-border text-mut
 export default function DashboardPage() {
   const router = useRouter();
   const today = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", timeZone: "America/Sao_Paulo" });
-  const [preset, setPreset] = useState<Preset>("7d");
-  const [range, setRange] = useState<[string, string]>(() => presetRange("7d"));
+  const [preset, setPreset] = useState<Preset>("mes-atual");
+  const [range, setRange] = useState<[string, string]>(() => presetRange("mes-atual"));
   const [hideValues, setHideValues] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState<any>(null);
   const [fin, setFin] = useState<any>(null);
+  const [periodOpen, setPeriodOpen] = useState(false);
+  const periodRef = useRef<HTMLDivElement>(null);
+  // Mesma meta do indicador do topo (editável lá, salva neste navegador)
+  const [metaMes, setMetaMes] = useState(54000);
+  useEffect(() => {
+    const read = () => { try { setMetaMes(Number(localStorage.getItem("dua-crm-meta") || "54000")); } catch {} };
+    read();
+    window.addEventListener("storage", read);
+    return () => window.removeEventListener("storage", read);
+  }, []);
+  useEffect(() => {
+    function handle(e: MouseEvent) { if (periodRef.current && !periodRef.current.contains(e.target as Node)) setPeriodOpen(false); }
+    document.addEventListener("mousedown", handle);
+    return () => document.removeEventListener("mousedown", handle);
+  }, []);
 
   // Período salvo (os presets são recalculados para o dia de hoje)
   useEffect(() => {
@@ -272,11 +326,11 @@ export default function DashboardPage() {
       delta: delta(eff?.cac, effPrev?.cac, true) },
   ];
 
-  // ── Financeiro e retenção: Asaas (mês corrente) + contratos do CRM; não seguem o filtro ──
+  // ── Financeiro e retenção: mês corrente, recebido total (Asaas + manual/dinheiro); não seguem o filtro ──
   const received = fin?.received ?? 0;
   const pending = fin?.pending ?? 0;
   const overdue = fin?.overdue ?? 0;
-  const total = received + pending;
+  const total = fin?.total ?? received + pending + overdue;
   const receivedPct = total > 0 ? Math.round((received / total) * 100) : 0;
   const ticketContrato = fin?.ticketMedio ?? 0;
   const activeContracts = fin?.activeContracts ?? 0;
@@ -285,7 +339,7 @@ export default function DashboardPage() {
   const inadimplencia = fin?.inadimplencyRate ?? 0;
 
   const financeCards = [
-    { label: "Faturamento do mês", value: money(total), hint: "recebido + pendente", badge: `${money(received)} recebido`, icon: DollarSign },
+    { label: "Faturamento do mês", value: money(total), hint: "recebido + pendente + vencido", badge: `${money(received)} recebido`, icon: DollarSign },
     { label: "Já recebido", value: money(received), hint: plural(fin?.receivedCount ?? 0, "pagamento", "pagamentos"), badge: `${receivedPct}% do total`, icon: ArrowUpRight },
     { label: "Contratos ativos", value: fmtNum(activeContracts), hint: "clientes pagantes", badge: `ticket ${money(ticketContrato)}/mês`, icon: Activity },
     { label: "Pendente", value: money(pending), hint: plural(fin?.pendingCount ?? 0, "cobrança", "cobranças"), badge: "a receber este mês", icon: Clock },
@@ -324,21 +378,71 @@ export default function DashboardPage() {
             </span>
           </div>
 
-          {/* Filtro de período: vale para todos os blocos, menos Financeiro/Retenção (Asaas, mês atual) */}
-          <div className="flex flex-wrap items-center gap-2">
-            {PRESETS.map((p) => (
-              <button key={p.key} onClick={() => choosePreset(p.key)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all ${preset === p.key ? "bg-primary/15 border-primary/40 text-primary" : "border-border text-muted-foreground hover:bg-muted/50"}`}>
-                {p.label}
-              </button>
-            ))}
-            {preset === "custom" && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <input type="date" value={range[0]} max={todayBR()} onChange={(e) => setCustom(0, e.target.value)} className={dateInput} />
-                até
-                <input type="date" value={range[1]} max={todayBR()} onChange={(e) => setCustom(1, e.target.value)} className={dateInput} />
+          {/* Filtro de período: vale para todos os blocos, menos Financeiro/Retenção (mês atual) */}
+          {/* Seletor de período em uma pílula só, estilo Nuvemshop */}
+          <div ref={periodRef} className="relative self-start">
+            <button onClick={() => setPeriodOpen(!periodOpen)}
+              className="flex items-center gap-2 pl-4 pr-3 py-2 rounded-full border border-border bg-card text-sm font-medium text-foreground hover:border-primary/40 transition-all">
+              <Calendar className="w-4 h-4 text-muted-foreground" />
+              {PRESET_LABEL[preset]}
+              <span className="text-xs text-muted-foreground">{ddmm(range[0])} a {ddmm(range[1])}</span>
+              <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${periodOpen ? "rotate-180" : ""}`} />
+            </button>
+            {periodOpen && (
+              <div className="absolute left-0 top-full mt-2 w-72 max-w-[90vw] bg-card border border-border rounded-2xl shadow-2xl z-50 overflow-hidden max-h-[80vh] overflow-y-auto">
+                {PRESET_GROUPS.map((g) => (
+                  <div key={g.label} className="py-2 border-b border-border/60 last:border-0">
+                    <p className="px-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{g.label}</p>
+                    {g.options.map((o) => (
+                      <button key={o.key}
+                        onClick={() => { choosePreset(o.key); if (o.key !== "custom") setPeriodOpen(false); }}
+                        className={`w-full flex items-center gap-2 px-4 py-2 text-sm text-left transition-colors ${preset === o.key ? "text-primary font-semibold bg-primary/10" : "text-foreground hover:bg-muted/50"}`}>
+                        <span className="flex-1">{o.label}</span>
+                        {preset === o.key && <Check className="w-4 h-4" />}
+                      </button>
+                    ))}
+                    {g.label === "Últimos" && preset === "custom" && (
+                      <div className="flex items-center gap-2 px-4 pt-2 pb-1 text-xs text-muted-foreground">
+                        <input type="date" value={range[0]} max={todayBR()} onChange={(e) => setCustom(0, e.target.value)} className={dateInput} />
+                        até
+                        <input type="date" value={range[1]} max={todayBR()} onChange={(e) => setCustom(1, e.target.value)} className={dateInput} />
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
+          </div>
+
+          {/* Pílula-resumo do mês: recebido total, meta, pendente e período selecionado */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-full border border-border bg-card px-5 py-3 text-sm">
+            <span className="flex items-baseline gap-1.5">
+              <span className="text-xs text-muted-foreground">Recebido no mês</span>
+              <span className="font-bold text-foreground">{money(received)}</span>
+            </span>
+            <span className="flex items-baseline gap-1.5">
+              <span className="text-xs text-muted-foreground">Meta</span>
+              <span className="font-semibold text-foreground">{money(metaMes)}</span>
+            </span>
+            <span className="flex items-baseline gap-1.5">
+              <span className="text-xs text-muted-foreground">{received >= metaMes ? "Meta batida" : "Faltam"}</span>
+              <span className="font-semibold text-primary">{received >= metaMes ? `+${money(received - metaMes)}` : money(metaMes - received)}</span>
+            </span>
+            <span className="flex items-baseline gap-1.5">
+              <span className="text-xs text-muted-foreground">Pendente até o fim do mês</span>
+              <span className="font-semibold text-foreground">{money(pending + overdue)}</span>
+            </span>
+            <span className="flex items-baseline gap-1.5">
+              <span className="text-xs text-muted-foreground">Leads no período</span>
+              <span className="font-semibold text-foreground">{cur ? fmtNum(cur.leads.count) : "—"}</span>
+            </span>
+            <span className="flex items-baseline gap-1.5">
+              <span className="text-xs text-muted-foreground">Investimento Meta</span>
+              <span className="font-semibold text-foreground">{mCur ? money(mCur.spend) : "—"}</span>
+            </span>
+            <div className="basis-full h-1.5 rounded-full bg-muted overflow-hidden">
+              <div className="h-full rounded-full bg-gradient-primary transition-all" style={{ width: `${metaMes > 0 ? Math.min(100, (received / metaMes) * 100) : 0}%` }} />
+            </div>
           </div>
         </header>
 
@@ -456,7 +560,7 @@ export default function DashboardPage() {
             </section>
 
             <section className="mb-10">
-              <SectionTitle note="mês atual, pelo Asaas (não segue o filtro)">Financeiro: contratos e cobranças</SectionTitle>
+              <SectionTitle note="mês atual, recebido total Asaas + manual/dinheiro (não segue o filtro)">Financeiro: contratos e cobranças</SectionTitle>
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 {financeCards.map((m) => <MetricCard key={m.label} {...m} />)}
               </div>

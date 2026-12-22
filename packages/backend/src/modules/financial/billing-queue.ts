@@ -221,6 +221,63 @@ export function divergentManualEntryIds(
   return divergent;
 }
 
+/**
+ * Totais do mês na mesma definição dos cards da fila: recebido é lançamento PAID
+ * com vencimento no mês (Asaas sincronizado + manual/dinheiro), sem duplicar a
+ * mesma cobrança Asaas e sem manual divergente que repete cobrança do Asaas.
+ * Pendente/vencido são abertos não divergentes com vencimento até o fim do mês.
+ */
+export function monthFinancialTotals(
+  entries: QueueEntry[],
+  contracts: Pick<
+    QueueContract,
+    'id' | 'clientName' | 'asaasCustomerId' | 'status' | 'startsAt' | 'inactiveAt' | 'cancelledAt'
+  >[],
+  month: string,
+  today: string,
+) {
+  const { start: monthStart, end: monthEnd } = monthBounds(month);
+  const byKey = new Map<string, QueueEntry>();
+  for (const e of entries) {
+    const key = e.asaasPaymentId ? `asaas:${e.asaasPaymentId}` : `id:${e.id}`;
+    const prev = byKey.get(key);
+    const score = (x: QueueEntry) => (x.contractId ? 2 : 0) + (x.invoiceUrl ? 1 : 0);
+    if (!prev || score(e) > score(prev)) byKey.set(key, e);
+  }
+  const deduped = [...byKey.values()];
+  const divergent = divergentManualEntryIds(deduped, contracts as QueueContract[], today);
+  const inMonth = (e: QueueEntry) => {
+    const due = dateToYmd(e.dueDate) ?? '';
+    return due >= monthStart && due <= monthEnd;
+  };
+  const receivedEntries = deduped.filter((e) => inMonth(e) && e.status === 'PAID' && !divergent.has(e.id));
+  const contractById = new Map(contracts.map((c) => [c.id, c]));
+  const currentMonth = today.slice(0, 7);
+  const entryCounted = (e: QueueEntry) => {
+    const c = e.contractId ? contractById.get(e.contractId) : undefined;
+    return !c || ((dateToYmd(c.startsAt) ?? '9999-12-31') < monthBounds(month).nextStart &&
+      contractCountsInMonth(c as QueueContract, month, currentMonth));
+  };
+  const openEntries = deduped.filter(
+    (e) => isOpenEntry(e) && !divergent.has(e.id) && entryCounted(e) &&
+      (dateToYmd(e.dueDate) ?? '9999') <= monthEnd,
+  );
+  const overdueEntries = openEntries.filter((e) => (dateToYmd(e.dueDate) ?? '') < today);
+  const upcomingEntries = openEntries.filter((e) => (dateToYmd(e.dueDate) ?? '') >= today);
+  const sum = (list: QueueEntry[]) => round2(list.reduce((s, e) => s + e.value, 0));
+  return {
+    received: sum(receivedEntries),
+    receivedCount: receivedEntries.length,
+    receivedPix: sum(receivedEntries.filter((e) => receivedBucket(e.paymentMethod) === 'pix')),
+    receivedCash: sum(receivedEntries.filter((e) => receivedBucket(e.paymentMethod) === 'cash')),
+    receivedOther: sum(receivedEntries.filter((e) => receivedBucket(e.paymentMethod) === 'other')),
+    pending: sum(upcomingEntries),
+    pendingCount: upcomingEntries.length,
+    overdue: sum(overdueEntries),
+    overdueCount: overdueEntries.length,
+  };
+}
+
 interface Group {
   key: string;
   contracts: QueueContract[];

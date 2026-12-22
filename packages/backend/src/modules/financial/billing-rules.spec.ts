@@ -29,7 +29,7 @@ import {
   todayFortaleza,
   ymdToDate,
 } from './billing-rules';
-import { QueueContract, QueueEntry, QueueNotice, buildQueue } from './billing-queue';
+import { QueueContract, QueueEntry, QueueNotice, buildQueue, monthFinancialTotals } from './billing-queue';
 
 test('dia de vencimento combinado: fevereiro cai no último dia e março retoma', () => {
   assert.equal(dueDateForMonth('2026-12', 30), '2026-12-30');
@@ -706,4 +706,31 @@ test('totais: filtro, duplicidades e manual pago divergente reconciliam', () => 
   const inactive = buildQueue({ month: '2026-12', today: '2026-12-21', now: new Date('2026-12-21T15:00:00Z'), statusFilter: 'inactive', contracts, entries, notices: [] });
   assert.equal(inactive.cards.contracted, 0);
   assert.equal(inactive.cards.received, 5000);
+});
+
+test('recebido total do mês: Asaas + dinheiro uma vez só, sem mês anterior nem pendente', () => {
+  const contracts = [
+    contract({ id: 'c1', clientName: 'Asaas Exemplo', asaasCustomerId: 'cus-a' }),
+    contract({ id: 'c2', clientName: 'Dinheiro Exemplo', asaasCustomerId: null }),
+  ];
+  const entries = [
+    entry({ id: 'a1', asaasPaymentId: 'pay-a1', contractId: 'c1', asaasCustomerId: 'cus-a', value: 2000, status: 'PAID', dueDate: '2026-12-10', paidAt: '2026-12-10', clientName: 'Asaas Exemplo' }),
+    // mesma cobrança repetida pela sincronização: conta uma vez
+    entry({ id: 'a1-repetida', asaasPaymentId: 'pay-a1', contractId: null, asaasCustomerId: 'cus-a', value: 2000, status: 'PAID', dueDate: '2026-12-10', paidAt: '2026-12-10', clientName: 'Asaas Exemplo' }),
+    // manual pago duplicando a cobrança Asaas do mesmo mês/valor: fora do recebido
+    entry({ id: 'm-duplicado', asaasPaymentId: null, contractId: 'c1', asaasCustomerId: 'cus-a', value: 2000, status: 'PAID', dueDate: '2026-12-10', paidAt: '2026-12-10', paymentMethod: 'CASH', clientName: 'Asaas Exemplo' }),
+    // dinheiro fora do Asaas: entra no total
+    entry({ id: 'm-dinheiro', asaasPaymentId: null, contractId: 'c2', asaasCustomerId: null, value: 1500, status: 'PAID', dueDate: '2026-12-15', paidAt: '2026-12-15', paymentMethod: 'CASH', clientName: 'Dinheiro Exemplo' }),
+    // mês anterior e pendente/vencido não entram no recebido
+    entry({ id: 'a-nov', asaasPaymentId: 'pay-nov', contractId: 'c1', asaasCustomerId: 'cus-a', value: 900, status: 'PAID', dueDate: '2026-11-10', paidAt: '2026-11-10', clientName: 'Asaas Exemplo' }),
+    entry({ id: 'a-pendente', asaasPaymentId: 'pay-pend', contractId: 'c1', asaasCustomerId: 'cus-a', value: 700, status: 'PENDING', dueDate: '2026-12-28', clientName: 'Asaas Exemplo' }),
+    entry({ id: 'a-vencida', asaasPaymentId: 'pay-venc', contractId: 'c1', asaasCustomerId: 'cus-a', value: 500, status: 'OVERDUE', dueDate: '2026-12-20', clientName: 'Asaas Exemplo' }),
+  ];
+  const totals = monthFinancialTotals(entries, contracts, '2026-12', '2026-12-22');
+  assert.equal(totals.received, 3500);
+  assert.equal(totals.receivedCount, 2);
+  assert.equal(totals.receivedPix, 2000);
+  assert.equal(totals.receivedCash, 1500);
+  assert.equal(totals.pending, 700);
+  assert.equal(totals.overdue, 500);
 });

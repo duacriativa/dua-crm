@@ -5,7 +5,7 @@ import { MetaAdsService } from '../meta-ads/meta-ads.service';
 import { diaBR, somaDias } from '../../common/periodo-br.util';
 import { normalizeName } from './asaas-sync.service';
 import { contractCountsInMonth, dateToYmd, isContractActive, todayFortaleza, ymdToDate } from './billing-rules';
-import { SERVICE_LABELS } from './billing-queue';
+import { SERVICE_LABELS, monthFinancialTotals } from './billing-queue';
 
 @Injectable()
 export class FinancialService {
@@ -31,20 +31,42 @@ export class FinancialService {
       };
     }
 
-    // Enriquecer com dados locais (parcelas, comissões)
-    const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    // Recebido total do mês vem do banco, na mesma definição da fila do
+    // Financeiro: Asaas sincronizado + manual/dinheiro, sem duplicar. O Asaas
+    // ao vivo segue só para os itens da aba de métricas.
+    const today = todayFortaleza();
+    const month = today.slice(0, 7);
+    const [year, mon] = month.split('-').map(Number);
+    const startOfMonth = new Date(Date.UTC(year, mon - 1, 1));
+    const endOfMonth = new Date(Date.UTC(year, mon, 1));
 
-    const localEntries = await this.prisma.financialEntry.findMany({
-      where: {
-        tenantId,
-        dueDate: { gte: startOfMonth, lte: endOfMonth },
-      },
+    const [contracts, localEntries] = await Promise.all([
+      this.prisma.contract.findMany({
+        where: { tenantId },
+        select: {
+          id: true, clientName: true, asaasCustomerId: true, status: true,
+          startsAt: true, inactiveAt: true, cancelledAt: true,
+        },
+      }),
+      this.prisma.financialEntry.findMany({
+        where: {
+          tenantId,
+          isCommission: false,
+          // Mês corrente + abertos antigos (vencido que segue em aberto)
+          OR: [
+            { dueDate: { gte: startOfMonth, lt: endOfMonth } },
+            { status: { in: ['PENDING', 'OVERDUE'] }, dueDate: { lt: endOfMonth } },
+          ],
+        },
+        orderBy: { dueDate: 'asc' },
+      }),
+    ]);
+    const totals = monthFinancialTotals(localEntries as any, contracts as any, month, today);
+
+    const commissions = await this.prisma.financialEntry.findMany({
+      where: { tenantId, isCommission: true, dueDate: { gte: startOfMonth, lt: endOfMonth } },
       orderBy: { dueDate: 'asc' },
     });
-
-    const commissions = localEntries.filter((e) => e.isCommission);
     const commissionTotal = commissions.reduce((acc, e) => acc + e.value, 0);
 
     // Agrupar pendentes do Asaas por cliente
@@ -66,19 +88,22 @@ export class FinancialService {
     );
 
     return {
-      month: summary.month,
-      received: summary.paid.total,
-      receivedCount: summary.paid.count,
-      pending: summary.pending.total,
-      pendingCount: summary.pending.count,
-      overdue: summary.overdue.total,
-      overdueCount: summary.overdue.count,
-      total: summary.paid.total + summary.pending.total,
+      month,
+      // Recebido total do mês (Asaas + manual/dinheiro), igual ao Financeiro
+      received: totals.received,
+      receivedCount: totals.receivedCount,
+      receivedPix: totals.receivedPix,
+      receivedCash: totals.receivedCash,
+      receivedOther: totals.receivedOther,
+      receivedAsaas: summary.paid.total,
+      pending: totals.pending,
+      pendingCount: totals.pendingCount,
+      overdue: totals.overdue,
+      overdueCount: totals.overdueCount,
+      total: totals.received + totals.pending + totals.overdue,
       inadimplencyRate:
-        summary.paid.total + summary.overdue.total > 0
-          ? (summary.overdue.total /
-              (summary.paid.total + summary.overdue.total)) *
-            100
+        totals.received + totals.overdue > 0
+          ? (totals.overdue / (totals.received + totals.overdue)) * 100
           : 0,
       commissions: {
         total: commissionTotal,
