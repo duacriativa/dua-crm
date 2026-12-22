@@ -257,6 +257,30 @@ describe('roteiro que qualifica', () => {
     assert.ok(sys.includes('https://duacriativa.com/plano-90-dias'));
     assert.ok(!sys.includes('crm.duacriativa.com.br/plano-90-dias'));
   });
+  it('caso GLAMFITX: marca começando sem faturamento declarado não recebe oferta presumida de Plano', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes('Começando não é sinônimo de sem orçamento'));
+    assert.ok(sys.includes('nunca presuma falta de orçamento'));
+    assert.ok(!sys.includes('ainda não tem esse valor pra investir todo mês'));
+    assert.ok(sys.includes('pergunte o formato'));
+  });
+  it('pergunta de formato inclui gestão como opção explícita', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes('alguém cuidando do Instagram pra ela'));
+    assert.ok(sys.includes('ter alguém cuidando do Instagram (gestão de social media)'));
+  });
+  it('Plano só entra depois de qualificação real, e recusa encaminha sem insistir', () => {
+    const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
+    assert.ok(sys.includes('só entra depois de qualificação real'));
+    assert.ok(sys.includes('rota do questionário indicando o Plano'));
+    assert.ok(sys.includes('não insista'));
+    assert.ok(sys.includes('https://duacriativa.com/plano-90-dias'));
+  });
+  it('a guarda vale mesmo com roteiro editado salvo no banco', () => {
+    const sys = buildAgentSystem({ ...DEFAULT_CONFIG, instructions: 'Roteiro editado qualquer.' }, '', { chat: true });
+    assert.ok(sys.includes('Regra de orçamento e formato'));
+    assert.ok(sys.includes('nunca presuma falta de orçamento'));
+  });
   it('conta o faturamento do negócio todo e adianta o valor do tráfego', () => {
     const sys = buildAgentSystem(DEFAULT_CONFIG, '', { chat: true });
     assert.ok(sys.includes('private label'));
