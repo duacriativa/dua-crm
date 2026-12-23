@@ -12,7 +12,7 @@ import { callAgent, recordUsage } from './agent-llm';
 import { recordGap } from './gaps';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { AiSlot, bookingPrompt, extractBooking, pickAiSlots, slotLabel } from './agent-booking';
-import { greetingFirstName, looksLikeCompanyName } from '../../common/person-name.util';
+import { greetingFirstName, looksLikeCompanyName, personNameProfile, stripCompanyGreeting } from '../../common/person-name.util';
 import { extractPersonName, NAME_NOTE_PREFIX } from '../automations/automation-steps';
 
 /** Espera o cliente terminar de mandar (várias mensagens seguidas viram uma resposta só). */
@@ -143,13 +143,16 @@ export class AiAutoReplyService implements OnModuleInit, OnModuleDestroy {
     const { text, usage } = await callAgent({
       model: config.model,
       system: buildAgentSystem(config, knowledge, { chat: true }),
-      prompt: `Conversa até agora:
+      // Mesmo bloco de nome da resposta normal: sem ele o lembrete copiava o
+      // "Oi, Moda!" do histórico e chamava a pessoa pelo nome da empresa.
+      prompt: `Conversa até agora:${personNameProfile(conv.contact.name, conv.contact.companyName)}
 ${buildTranscript(recent, config.name)}
 
 ${ask} Responda só com o texto do balão.`,
     });
     await recordUsage(this.prisma, conv.tenantId, 'reply', usage);
-    const bubble = parseAgentReply(text).bubbles[0];
+    const rawBubble = parseAgentReply(text).bubbles[0];
+    const bubble = rawBubble ? stripCompanyGreeting(rawBubble, conv.contact.name, conv.contact.companyName) : rawBubble;
     if (!bubble) return;
     // Pode ter mudado enquanto a IA escrevia
     const [still, last] = await Promise.all([
@@ -310,12 +313,7 @@ ${ask} Responda só com o texto do balão.`,
       return null;
     });
     const transcript = buildTranscript(recent, config.name);
-    const greeting = personName ?? greetingFirstName(conv.contact.name, conv.contact.companyName);
-    const company = conv.contact.companyName
-      ?? (looksLikeCompanyName(conv.contact.name) ? conv.contact.name : null);
-    const profile = greeting
-      ? `\nNome da pessoa: ${greeting}${company ? `, da empresa ${company}` : ''} (use o primeiro nome dela com naturalidade; nunca chame a pessoa pelo nome da empresa).`
-      : `\nNome da pessoa ainda não confirmado${company ? `; o cadastro só tem o nome da empresa, ${company}` : ''}. Não cumprimente pelo nome da empresa: saudação neutra e, no primeiro contato, pergunte de leve como pode chamar a pessoa.`;
+    const profile = personNameProfile(conv.contact.name, conv.contact.companyName, personName);
     const facts = contactFacts(conv.contact);
     // "digitando…" enquanto a IA pensa a resposta
     if (conv.channel !== 'INSTAGRAM') await this.cloud.markRead(conv.tenantId, conversationId, true);
@@ -343,7 +341,8 @@ ${ask} Responda só com o texto do balão.`,
       await recordUsage(this.prisma, conv.tenantId, 'reply', usage);
       const booking = extractBooking(text);
       const parsed = parseAgentReply(booking.text);
-      return { ...parsed, bubbles: dropRepeats(parsed.bubbles, previousAi), booking };
+      const bubbles = parsed.bubbles.map((b) => stripCompanyGreeting(b, conv.contact.name, conv.contact.companyName));
+      return { ...parsed, bubbles: dropRepeats(bubbles, previousAi), booking };
     };
     let { bubbles, handoff, unknown, booking } = await ask();
     // Saiu só repetição do que ela já mandou: tenta mais uma vez, avisando
