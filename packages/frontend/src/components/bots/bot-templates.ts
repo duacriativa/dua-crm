@@ -28,7 +28,7 @@ export const TEMPLATE_GROUPS: { title: string; items: { id: BotTemplateId; name:
   {
     title: "Reunião e venda",
     items: [
-      { id: "meeting", name: "Lembretes da reunião", description: "Confirma o agendamento, lembra 24h e 1h antes (com o Meet) e chama quem faltou.", icon: "📅" },
+      { id: "meeting", name: "Lembretes da reunião", description: "Pede confirmação 24h antes, te avisa quem não confirmou, manda o Meet 1h antes e chama quem faltou.", icon: "📅" },
       { id: "plano", name: "Plano de 90 dias", description: "Card arrastado para a etapa: apresenta o plano com botões, manda o link, confere o pagamento e te avisa.", icon: "🔄" },
     ],
   },
