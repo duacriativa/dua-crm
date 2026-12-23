@@ -1111,7 +1111,9 @@ export default function ContactProfilePage() {
   const router = useRouter();
   const [contact, setContact] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // 404 é contato inexistente; qualquer outra falha é erro de carregamento
+  // (ex.: API fora ou coluna ainda não aplicada) e merece tentar de novo.
+  const [error, setError] = useState<{ kind: "not-found" | "load"; message: string } | null>(null);
 
   // Instagram analysis state
   const [analysisText, setAnalysisText] = useState("");
@@ -1146,8 +1148,13 @@ export default function ContactProfilePage() {
 
   const fetchContact = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await authFetch(`${API_URL}/api/v1/contacts/${id}`, { headers: authHeaders() });
+      if (res.status === 404) {
+        setError({ kind: "not-found", message: "O perfil solicitado não está disponível ou foi removido." });
+        return;
+      }
       if (!res.ok) throw new Error("Não foi possível carregar os dados do contato.");
       const data = await res.json();
       setContact(data);
@@ -1155,8 +1162,8 @@ export default function ContactProfilePage() {
         setAnalysisText(data.analysisInstagram);
         tryParseAnalysis(data.analysisInstagram);
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch {
+      setError({ kind: "load", message: "Não foi possível carregar os dados do contato agora. Confira a conexão e tente de novo." });
     } finally {
       setLoading(false);
     }
@@ -1346,18 +1353,29 @@ export default function ContactProfilePage() {
   }
 
   if (error || !contact) {
+    const loadError = error?.kind === "load";
     return (
       <div className="h-full flex flex-col items-center justify-center bg-muted/30 text-muted-foreground">
         <User className="w-16 h-16 mb-4 opacity-20" />
-        <h2 className="text-xl font-bold text-foreground mb-2">Contato não encontrado</h2>
-        <p className="max-w-xs text-center text-sm mb-6">{error || "O perfil solicitado não está disponível ou foi removido."}</p>
-        <button
-          onClick={() => router.back()}
-          className="flex items-center gap-2 px-6 py-2.5 bg-card border border-border rounded-xl font-semibold text-foreground/80 hover:bg-muted/30 transition-all shadow-none border border-border"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Voltar para contatos
-        </button>
+        <h2 className="text-xl font-bold text-foreground mb-2">{loadError ? "Não foi possível carregar o contato" : "Contato não encontrado"}</h2>
+        <p className="max-w-xs text-center text-sm mb-6">{error?.message || "O perfil solicitado não está disponível ou foi removido."}</p>
+        <div className="flex items-center gap-3">
+          {loadError && (
+            <button
+              onClick={fetchContact}
+              className="flex items-center gap-2 px-6 py-2.5 bg-brand-600 rounded-xl font-semibold text-white hover:bg-brand-700 transition-all"
+            >
+              Tentar de novo
+            </button>
+          )}
+          <button
+            onClick={() => router.back()}
+            className="flex items-center gap-2 px-6 py-2.5 bg-card border border-border rounded-xl font-semibold text-foreground/80 hover:bg-muted/30 transition-all shadow-none"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Voltar
+          </button>
+        </div>
       </div>
     );
   }

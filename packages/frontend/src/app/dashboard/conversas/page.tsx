@@ -1507,7 +1507,7 @@ function ConversasInner() {
           <button onClick={() => setMobileView("list")} className="lg:hidden p-1.5 -ml-1 rounded-xl hover:bg-gray-100 text-gray-500">
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <button onClick={() => setMobileView("info")} className="flex items-center gap-2 hover:opacity-80">
+          <Link href={`/dashboard/contatos/${selected.contact.id}`} title="Abrir o card do cliente para editar" className="flex items-center gap-2 hover:opacity-80">
             <div className="w-8 h-8 rounded-full bg-brand-100 text-brand-600 font-bold text-sm flex items-center justify-center">{selected.contact.name.charAt(0)}</div>
             <div className="text-left">
               <p className="font-semibold text-gray-900 text-sm leading-tight">{selected.contact.name}</p>
@@ -1516,7 +1516,7 @@ function ConversasInner() {
                 <span className="text-xs text-muted-foreground">{selected.channel === "INSTAGRAM" && selected.contact.instagramHandle ? `@${selected.contact.instagramHandle}` : displayPhone(selected.contact.phone) || displayPhone(selected.externalId)}</span>
               </div>
             </div>
-          </button>
+          </Link>
         </div>
         <div className="flex items-center gap-1.5">
           {/* IA respondendo sozinha nesta conversa */}
