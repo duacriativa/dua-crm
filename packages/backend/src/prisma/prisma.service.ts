@@ -541,6 +541,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       `CREATE INDEX IF NOT EXISTS "BillingNotice_contactId_idx" ON "BillingNotice"("contactId")`,
       `REVOKE ALL ON TABLE "BillingNotice" FROM anon, authenticated`,
       `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "BillingNotice" TO postgres`,
+      // 20261222000001_contact_company_name (PR #106 não espelhou aqui: sem a
+      // coluna, ficha do contato e fila do Financeiro quebram em produção)
+      `ALTER TABLE "Contact" ADD COLUMN IF NOT EXISTS "companyName" TEXT`,
     ];
     for (const sql of statements) {
       try {
