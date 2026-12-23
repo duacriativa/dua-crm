@@ -10,7 +10,7 @@ import { askClaude } from '../contacts/claude';
 import { loadAgentConfig } from '../ai-agent/agent-context';
 import {
   AutomationConditions, AutomationStep, DEFAULT_BOOKING_TIMEOUT_S, DEFAULT_MEETING_STATUS_TIMEOUT_S, MEETING_LATE_GRACE_MS, Reminder, StepTarget, WINDOW_MS,
-  CANDIDATE_REPLY, DECLINED_STEP, NEW_CONTACT_MS, bookingLinkStep, businessHours, isFormPrefill, declinedReply, dueReminder, giveUpAfter, meetingWaitAt, originFromAnswer, AI_ORIGINS, originFromText, originLabel, salesChannelPhrase, sameAnswer, waitPlan, waitReplyTarget, waitUntil, wantsBookingLink, extractInstagramHandle,
+  CANDIDATE_REPLY, DECLINED_STEP, NEW_CONTACT_MS, bookingLinkStep, businessHours, isFormPrefill, declinedReply, dueReminder, giveUpAfter, meetingReply, meetingWaitAt, originFromAnswer, AI_ORIGINS, originFromText, originLabel, salesChannelPhrase, sameAnswer, waitPlan, waitReplyTarget, waitUntil, wantsBookingLink, extractInstagramHandle,
   extractPersonName, nameFromForm, NAME_NOTE_PREFIX, fillVars, varsOf,
 } from './automation-steps';
 
@@ -129,7 +129,7 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
   /** Remarcou: as esperas da reunião recalculam com o novo horário. */
   @OnEvent(MEETING_EVENTS.rescheduled, { async: true })
   async onMeetingRescheduled(e: MeetingEvent) {
-    await this.wakeMeetingRuns(e.meetingId, ['wait_meeting']);
+    await this.wakeMeetingRuns(e.meetingId, ['wait_meeting', 'wait_confirm']);
   }
 
   /** Time marcou "não compareceu" ou "realizada": quem espera o status segue o caminho. */
@@ -178,7 +178,7 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Sessões do contato paradas em "Esperar agendamento" ou "Esperar pagamento" rodam de novo agora (o passo confere o evento e a resposta). */
+  /** Sessões do contato paradas em "Esperar agendamento", "Esperar pagamento" ou "Esperar confirmação" rodam de novo agora (o passo confere o evento e a resposta). */
   private async wakeBookingRuns(tenantId: string, contactId: string) {
     try {
       const runs = await this.prisma.automationRun.findMany({
@@ -188,7 +188,7 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
       let woke = 0;
       for (const r of runs) {
         const type = stepsOf(r.automation.actions)[r.stepIndex]?.type;
-        if (type !== 'wait_booking' && type !== 'wait_payment') continue;
+        if (type !== 'wait_booking' && type !== 'wait_payment' && type !== 'wait_confirm') continue;
         const { count } = await this.prisma.automationRun.updateMany({
           where: { id: r.id, status: 'RUNNING', stepIndex: r.stepIndex },
           data: { nextRunAt: new Date() },
@@ -728,8 +728,8 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
         if (n > 0 && !(await this.stillActive(run.id))) return;
         const step = steps[i];
         // Só para os contadores do editor ("passaram por"); falha aqui não afeta a sessão.
-        // "Esperar agendamento" e "Esperar pagamento" voltam várias vezes ao mesmo passo para conferir: conta só a chegada.
-        const recheck = (step.type === 'wait_booking' || step.type === 'wait_payment') && n === 0 && run.status === 'RUNNING' && i === run.stepIndex && !!run.waitingSince;
+        // "Esperar agendamento", "Esperar pagamento" e "Esperar confirmação" voltam várias vezes ao mesmo passo para conferir: conta só a chegada.
+        const recheck = (step.type === 'wait_booking' || step.type === 'wait_payment' || step.type === 'wait_confirm') && n === 0 && run.status === 'RUNNING' && i === run.stepIndex && !!run.waitingSince;
         if (step.id && !recheck) {
           await this.prisma.automationRun
             .update({ where: { id: run.id }, data: { visitedSteps: { push: step.id } } })
@@ -770,6 +770,25 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
             return;
           }
           if (i !== END) await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepIndex: i } });
+          continue;
+        }
+
+        if (step.type === 'wait_confirm') {
+          const meeting = await this.meetingOf(run);
+          if (meeting.status === 'CANCELLED') { await finish('CANCELLED', 'Reunião cancelada'); return; }
+          const since = recheck ? run.waitingSince! : new Date();
+          const reply = await this.meetingReplySince(run, conversationId, since);
+          const deadline = meetingWaitAt(meeting.startAt, { seconds: step.seconds, when: 'before' });
+          if (reply === 'yes') i = indexOf(steps, step.onConfirm, i);
+          else if (reply === 'no') i = indexOf(steps, step.onDecline, i);
+          else if (deadline.getTime() > Date.now()) {
+            await this.prisma.automationRun.update({
+              where: { id: run.id },
+              data: { stepIndex: i, waitingSince: since, nextRunAt: deadline, conversationId },
+            });
+            return;
+          } else i = step.onTimeout ? indexOf(steps, step.onTimeout, i) : END;
+          if (i !== END) await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepIndex: i, waitingSince: null } });
           continue;
         }
 
@@ -958,6 +977,24 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
     return !!m;
   }
 
+  /** Resposta mais recente ao pedido de confirmação desde `since` (null = ninguém confirmou nem recusou). */
+  private async meetingReplySince(run: { tenantId: string; contactId: string }, conversationId: string | null, since: Date) {
+    const msgs = await this.prisma.message.findMany({
+      where: {
+        direction: 'INBOUND', sentAt: { gt: since },
+        ...(conversationId ? { conversationId } : { conversation: { tenantId: run.tenantId, contactId: run.contactId } }),
+      },
+      orderBy: { sentAt: 'desc' },
+      take: 20,
+      select: { content: true },
+    });
+    for (const m of msgs) {
+      const reply = meetingReply(m.content);
+      if (reply) return reply;
+    }
+    return null;
+  }
+
   /** Reunião da sessão (gatilho "Reunião agendada"). */
   private async meetingOf(run: { tenantId: string; meetingId: string | null }) {
     if (!run.meetingId) throw new Error('Sessão sem reunião: passos de reunião só funcionam com o gatilho "Reunião agendada".');
@@ -1077,6 +1114,7 @@ export class AutomationRunner implements OnModuleInit, OnModuleDestroy {
       canal_venda: salesChannelPhrase(contact.saleModel),
       modelo_venda: contact.saleModel ?? '',
       faturamento: contact.monthlyRevenue ?? '',
+      telefone: contact.phone ?? '',
     }, contact.companyName);
     if (run.meetingId) Object.assign(vars, meetingVars(await this.meetingOf(run)));
     const needsAnswers = 'text' in step && /\{\{\s*respostas\s*\}\}/i.test(step.text);

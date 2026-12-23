@@ -38,12 +38,13 @@ export type BotStep = { id?: string; name?: string; pos?: { x: number; y: number
   | { type: "end" }
   | { type: "wait_meeting"; seconds: number; when: "before" | "after"; onTime?: string; onLate?: string }
   | { type: "meeting_status"; timeoutSeconds?: number; onDone?: string; onNoShow?: string; onTimeout?: string }
+  | { type: "wait_confirm"; seconds: number; onConfirm?: string; onDecline?: string; onTimeout?: string }
   | { type: "wait_booking"; timeoutSeconds?: number; reminders?: BotReminder[]; giveUpSeconds?: number; onBooked?: string; onReply?: string; onTimeout?: string }
   | { type: "wait_payment"; timeoutSeconds?: number; reminders?: BotReminder[]; giveUpSeconds?: number; onPaid?: string; onReply?: string; onTimeout?: string }
 );
 
 /** Passos que só existem nos bots com o gatilho "Reunião agendada". */
-export const MEETING_STEP_TYPES: BotStep["type"][] = ["wait_meeting", "meeting_status"];
+export const MEETING_STEP_TYPES: BotStep["type"][] = ["wait_meeting", "wait_confirm", "meeting_status"];
 
 /** Contact.leadOrigin */
 export type LeadOrigin = "ADS" | "ORGANIC" | "REFERRAL" | "OTHER";
@@ -490,6 +491,12 @@ export const MEETING_TEMPLATES = {
     body: "Oi, {{1}}! Passando para lembrar da sua reunião com a Dua: {{2}}, às {{3}} (horário de Brasília).\n\nSe o horário não der mais certo, você pode remarcar por aqui: {{4}}\n\nNos vemos lá!",
     vars: ["{{primeiro_nome}}", "{{reuniao_data}}", "{{reuniao_hora}}", "{{link_remarcar}}"],
   },
+  // Criar com os botões de resposta rápida "Confirmo presença" e "Preciso remarcar"
+  pedeConfirmacao: {
+    name: "reuniao_confirmar_presenca",
+    body: "Oi, {{1}}! Nossa conversa é {{2}}, às {{3}} (horário de Brasília).\n\nPosso contar com você? É só tocar em uma das opções aqui embaixo.",
+    vars: ["{{primeiro_nome}}", "{{reuniao_data}}", "{{reuniao_hora}}"],
+  },
   lembrete1h: {
     name: "reuniao_lembrete_1h",
     body: "Oi, {{1}}! Sua reunião com a Dua começa às {{2}} (horário de Brasília).\n\nPara entrar, é só acessar o Google Meet: {{3}}\n\nTe esperamos!",
@@ -520,7 +527,8 @@ function meetingTemplateStep(templates: WaTemplate[], t: MeetingTpl): BotStep {
 }
 
 /**
- * Lembretes da reunião: confirmação logo após agendar, lembrete 24h antes, lembrete 1h antes com o Meet
+ * Lembretes da reunião: confirmação logo após agendar, pedido de confirmação 24h antes (sem confirmar até 2h antes,
+ * avisa o Daniel para ligar; marcada com menos de 24h, só o aviso), lembrete 1h antes com o Meet
  * e, depois da reunião, follow-up para quem não compareceu. Remarcou → as esperas seguem o novo horário;
  * cancelou → a sessão é cancelada; marcou em cima da hora → pula o lembrete que já passou.
  */
@@ -528,8 +536,15 @@ export function meetingRemindersPreset(templates: WaTemplate[]): Partial<Bot> {
   const T = MEETING_TEMPLATES;
   const steps: BotStep[] = [
     { id: "confirmacao", name: "Confirmação", ...meetingTemplateStep(templates, T.confirmacao) } as BotStep,
-    { id: "espera_24h", name: "24h antes", type: "wait_meeting", seconds: 24 * H, when: "before", onLate: "espera_1h" },
-    { id: "lembrete_24h", name: "Lembrete 24h", ...meetingTemplateStep(templates, T.lembrete24h) } as BotStep,
+    { id: "espera_24h", name: "24h antes", type: "wait_meeting", seconds: 24 * H, when: "before", onLate: "espera_2h" },
+    { id: "pede_confirmacao", name: "Pede confirmação", ...meetingTemplateStep(templates, T.pedeConfirmacao) } as BotStep,
+    { id: "espera_confirmacao", name: "Confirmou?", type: "wait_confirm", seconds: 2 * H, onConfirm: "confirmou", onDecline: "quer_remarcar", onTimeout: "sem_confirmar" },
+    { id: "confirmou", type: "notify", to: "Daniel", text: "{{primeiro_nome}} confirmou a reunião de {{reuniao_data}}, às {{reuniao_hora}}." },
+    { id: "ir_1h", type: "goto", target: "espera_1h" },
+    { id: "quer_remarcar", name: "Quer remarcar", type: "send_text", text: "Sem problema, {{primeiro_nome}}! Escolhe o melhor horário aqui: {{link_remarcar}}" },
+    { id: "aviso_remarcar", type: "notify", to: "Daniel", text: "{{primeiro_nome}} não vai conseguir ir na reunião de {{reuniao_data}}, às {{reuniao_hora}}, e recebeu o link para remarcar. Telefone: {{telefone}}" },
+    { id: "espera_2h", name: "2h antes", type: "wait_meeting", seconds: 2 * H, when: "before", onLate: "espera_1h" },
+    { id: "sem_confirmar", name: "Não confirmou", type: "notify", to: "Daniel", text: "Liga para {{primeiro_nome}}: {{telefone}}. Ainda não confirmou a reunião de {{reuniao_data}}, às {{reuniao_hora}}." },
     { id: "espera_1h", name: "1h antes", type: "wait_meeting", seconds: H, when: "before", onLate: "depois" },
     { id: "lembrete_1h", name: "Lembrete 1h (Meet)", ...meetingTemplateStep(templates, T.lembrete1h) } as BotStep,
     { id: "depois", name: "15 min depois do início", type: "wait_meeting", seconds: 15 * 60, when: "after", onLate: "status" },
@@ -541,7 +556,7 @@ export function meetingRemindersPreset(templates: WaTemplate[]): Partial<Bot> {
   ];
   return {
     name: "Lembretes da reunião",
-    description: "Confirma o agendamento, lembra 24h e 1h antes (com o Meet) e manda follow-up para quem não compareceu",
+    description: "Confirma o agendamento, pede confirmação 24h antes, avisa o Daniel se a pessoa não confirmar e manda follow-up para quem não compareceu",
     trigger: "MEETING_SCHEDULED",
     active: false,
     actions: steps,

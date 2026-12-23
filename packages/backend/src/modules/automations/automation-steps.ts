@@ -1,7 +1,7 @@
 // Passos de um bot (coluna Automation.actions), executados em ordem pelo AutomationRunner.
 // Cada passo tem um `id` estável; desvios ("ir para") apontam para esse id.
 // Textos aceitam {{nome}}, {{primeiro_nome}}, {{canal_venda}}, {{modelo_venda}}, {{faturamento}}, {{origem}} e {{respostas}}.
-// Nos bots de reunião também {{reuniao_data}}, {{reuniao_hora}}, {{meet}}, {{link_remarcar}} e {{link_agendamento}}.
+// Nos bots de reunião também {{reuniao_data}}, {{reuniao_hora}}, {{meet}}, {{link_remarcar}} e {{link_agendamento}}. {{telefone}} serve para os avisos do time.
 import { greetingFirstName, splitPersonCompany } from '../../common/person-name.util';
 
 /** Destino de um desvio: vazio = próximo passo, "end" = encerra o bot, senão o id de um passo. */
@@ -53,6 +53,9 @@ export type AutomationStep = { id?: string; name?: string; pos?: StepPos } & (
   | { type: 'wait_meeting'; seconds: number; when: 'before' | 'after'; onTime?: StepTarget; onLate?: StepTarget }
   // Depois da reunião: espera o time marcar "realizada" ou "não compareceu" (até timeoutSeconds após o fim; sem onTimeout → encerra)
   | { type: 'meeting_status'; timeoutSeconds?: number; onDone?: StepTarget; onNoShow?: StepTarget; onTimeout?: StepTarget }
+  // Depois do lembrete que pede confirmação: espera a pessoa confirmar até `seconds` antes do início (remarcou → novo prazo).
+  // Confirmou → onConfirm; quer remarcar ou não vai → onDecline; outra mensagem continua esperando; prazo venceu → onTimeout (vazio = encerra).
+  | { type: 'wait_confirm'; seconds: number; onConfirm?: StepTarget; onDecline?: StepTarget; onTimeout?: StepTarget }
   // Depois de mandar o link de agendamento: espera a pessoa marcar a reunião, com lembretes próprios
   // (contados a partir deste passo). Agendou → onBooked; escreveu algo → onReply; sem agendar → onTimeout (vazio = encerra).
   | { type: 'wait_booking'; timeoutSeconds?: number; reminders?: Reminder[]; giveUpSeconds?: number; onBooked?: StepTarget; onReply?: StepTarget; onTimeout?: StepTarget }
@@ -62,7 +65,7 @@ export type AutomationStep = { id?: string; name?: string; pos?: StepPos } & (
 );
 
 /** Passos que só funcionam com uma reunião na sessão. */
-export const MEETING_STEPS = ['wait_meeting', 'meeting_status'];
+export const MEETING_STEPS = ['wait_meeting', 'meeting_status', 'wait_confirm'];
 
 /** Margem para "na hora" da espera da reunião (laço de 5s, reinício do servidor). */
 export const MEETING_LATE_GRACE_MS = 15 * 60_000;
@@ -73,6 +76,29 @@ export const DEFAULT_MEETING_STATUS_TIMEOUT_S = 24 * 3600;
 /** Momento da espera relativa à reunião. */
 export function meetingWaitAt(startAt: Date, step: { seconds: number; when: 'before' | 'after' }) {
   return new Date(startAt.getTime() + (step.when === 'before' ? -1 : 1) * step.seconds * 1000);
+}
+
+/**
+ * Resposta ao pedido de confirmação da reunião: 'yes' (vai), 'no' (não vai ou quer outro horário)
+ * ou null (outro assunto: o bot continua esperando). A recusa vem antes: "ok, mas não consigo" é 'no'.
+ */
+export function meetingReply(answer: string | null | undefined): 'yes' | 'no' | null {
+  const raw = (answer || '').trim();
+  if (/^(👍|✅|👌)/u.test(raw)) return 'yes';
+  const t = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\bnao vou (faltar|perder|esquecer)\b/.test(t)) return 'yes';
+  if (/\bnao (preciso|precisa|quero|vou) (remarcar|cancelar|desmarcar|adiar|mudar)\b/.test(t)) return 'yes';
+  if (
+    /\b(remarcar|remarca|reagendar|adiar|cancelar|cancela|desmarcar)\b/.test(t) ||
+    /\b(mudar|trocar|outro|outra)\b.*\b(horario|dia|data|hora)\b/.test(t) ||
+    /\bnao (vou|vai dar|posso|consigo|conseguirei|poderei|da|confirmo)\b/.test(t) ||
+    /^nao( obrigad[oa])?$/.test(t)
+  ) return 'no';
+  if (
+    /^(sim|s|ok|okay|blz|beleza|claro|certo|certeza|com certeza|fechado|combinado|perfeito|show|confirmo|confirmad[oa]|pode contar)\b/.test(t) ||
+    /\b(confirmo|pode confirmar|ta confirmad[oa]|esta confirmad[oa]|vou sim|estarei|vou estar|vou participar|ate la|ate amanha)\b/.test(t)
+  ) return 'yes';
+  return null;
 }
 
 /** Contact.leadOrigin */
@@ -477,6 +503,15 @@ export function sanitizeSteps(input: any, strict = true): AutomationStep[] {
           ...(s.timeoutSeconds ? { timeoutSeconds: secs(s.timeoutSeconds, 30 * 24 * 3600) } : {}),
           ...opt('onDone', s.onDone),
           ...opt('onNoShow', s.onNoShow),
+          ...opt('onTimeout', s.onTimeout),
+        };
+      case 'wait_confirm':
+        return {
+          ...base,
+          type: 'wait_confirm',
+          seconds: secs(s.seconds, 30 * 24 * 3600),
+          ...opt('onConfirm', s.onConfirm),
+          ...opt('onDecline', s.onDecline),
           ...opt('onTimeout', s.onTimeout),
         };
       case 'wait_booking':

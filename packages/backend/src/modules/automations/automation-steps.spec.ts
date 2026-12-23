@@ -1,7 +1,7 @@
 // Teste do "pular as perguntas e mandar o link": `npm run test:bots`
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { STEP_TYPES, bookingLinkStep, isFormPrefill, declinedReply, extractInstagramHandle, dueReminder, sanitizeSteps, waitPlan, waitReplyTarget, wantsBookingLink, looksLikeCandidate, originFromAnswer, extractPersonName, nameFromForm, fillVars, varsOf } from './automation-steps';
+import { STEP_TYPES, meetingReply, bookingLinkStep, isFormPrefill, declinedReply, extractInstagramHandle, dueReminder, sanitizeSteps, waitPlan, waitReplyTarget, wantsBookingLink, looksLikeCandidate, originFromAnswer, extractPersonName, nameFromForm, fillVars, varsOf } from './automation-steps';
 
 test('entende pedido do link', () => {
   for (const t of [
@@ -240,4 +240,22 @@ test('formulário: reconhece a mensagem do formulário do site', () => {
 test('formulário: não confunde resposta de verdade', () => {
     assert.equal(isFormPrefill('quero agendar sim'), false);
     assert.equal(isFormPrefill('Vender mais'), false);
+});
+
+test('confirmação da reunião: entende quem vai, quem não vai e o resto', () => {
+  for (const t of ['Confirmo presença', 'sim', 'Sim!', 'ok', 'Tá confirmado', 'pode confirmar', 'vou sim', 'Combinado, até amanhã', '👍 (reação)', '👍🏽', 'não vou faltar', 'não preciso remarcar'])
+    assert.equal(meetingReply(t), 'yes', t);
+  for (const t of ['Preciso remarcar', 'não vou conseguir', 'Ok, mas não consigo nesse horário', 'dá pra mudar o horário?', 'quero cancelar', 'Não', 'pode ser outro dia?', 'amanhã não posso'])
+    assert.equal(meetingReply(t), 'no', t);
+  for (const t of ['Obg', 'quanto custa?', '[áudio]', '❤️ (reação)', 'Pode ser às 10:00', 'simples', '', null])
+    assert.equal(meetingReply(t), null, String(t));
+});
+
+test('salvar o bot mantém o passo de confirmação e os desvios', () => {
+  const [passo] = sanitizeSteps([
+    { id: 'conf', type: 'wait_confirm', seconds: 7200, onConfirm: 'fim', onDecline: 'end', onTimeout: 'fim' },
+    { id: 'fim', type: 'end' },
+  ]) as any[];
+  assert.deepEqual(passo, { id: 'conf', type: 'wait_confirm', seconds: 7200, onConfirm: 'fim', onDecline: 'end', onTimeout: 'fim' });
+  assert.ok(STEP_TYPES.includes('wait_confirm'));
 });

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import {
   X, Timer, MessageSquare, MessageCircle, FileText, ArrowRightLeft, MousePointerClick, Tag, Bell, CornerDownRight, StopCircle, Compass, MapPin, Instagram, UserRound,
-  CalendarClock, CalendarCheck, CalendarPlus, Wallet, Sparkles,
+  CalendarClock, CalendarCheck, CalendarHeart, CalendarPlus, Wallet, Sparkles,
 } from "lucide-react";
 import type { WaTemplate } from "@/components/whatsapp/templates";
 import { BotReminder, BotStep, LeadOrigin, ORIGIN_LABEL, fmtDuration, templateStep } from "./bot-api";
@@ -29,6 +29,7 @@ export const STEP_META: Record<StepType, { label: string; icon: (cls?: string) =
   end: { label: "Encerrar o bot", icon: (c = "w-3.5 h-3.5") => <StopCircle className={c} />, color: "bg-red-50 text-red-600", head: "bg-red-500" },
   wait_meeting: { label: "Esperar o horário da reunião", icon: (c = "w-3.5 h-3.5") => <CalendarClock className={c} />, color: "bg-sky-50 text-sky-700", head: "bg-sky-600" },
   meeting_status: { label: "Reunião aconteceu?", icon: (c = "w-3.5 h-3.5") => <CalendarCheck className={c} />, color: "bg-sky-50 text-sky-700", head: "bg-sky-600" },
+  wait_confirm: { label: "Esperar confirmação", icon: (c = "w-3.5 h-3.5") => <CalendarHeart className={c} />, color: "bg-sky-50 text-sky-700", head: "bg-sky-600" },
   wait_booking: { label: "Esperar agendamento", icon: (c = "w-3.5 h-3.5") => <CalendarPlus className={c} />, color: "bg-sky-50 text-sky-700", head: "bg-sky-600" },
   wait_payment: { label: "Esperar pagamento do plano", icon: (c = "w-3.5 h-3.5") => <Wallet className={c} />, color: "bg-emerald-50 text-emerald-700", head: "bg-emerald-600" },
 };
@@ -52,6 +53,7 @@ export const NEW_STEP: Record<StepType, () => BotStep> = {
   end: () => ({ type: "end" }),
   wait_meeting: () => ({ type: "wait_meeting", seconds: 3600, when: "before" }),
   meeting_status: () => ({ type: "meeting_status", timeoutSeconds: 24 * 3600 }),
+  wait_confirm: () => ({ type: "wait_confirm", seconds: 2 * 3600 }),
   wait_booking: () => ({
     type: "wait_booking",
     timeoutSeconds: 2 * 86400,
@@ -70,7 +72,7 @@ export const RUN_STATUS: Record<string, { label: string; cls: string }> = {
 };
 
 export const VARS_HINT = "Use {{primeiro_nome}}, {{nome}}, {{canal_venda}} (ex.: \"pelo Instagram e WhatsApp\"), {{faturamento}}, {{origem}} ou {{respostas}}. Linha com variável vazia some da mensagem.";
-export const MEETING_VARS_HINT = "Reunião: {{reuniao_data}} (ex.: \"quinta-feira, 30/10\"), {{reuniao_hora}}, {{meet}} (link do Google Meet), {{link_remarcar}} e {{link_agendamento}}.";
+export const MEETING_VARS_HINT = "Reunião: {{reuniao_data}} (ex.: \"quinta-feira, 30/10\"), {{reuniao_hora}}, {{meet}} (link do Google Meet), {{link_remarcar}} e {{link_agendamento}}. Nos avisos do time, {{telefone}} mostra o número do contato.";
 
 export const inp = "w-full px-3 py-2 text-sm text-gray-900 bg-white placeholder:text-muted-foreground border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-200";
 
@@ -103,6 +105,7 @@ export function stepSummary(s: BotStep): string {
     case "end": return "O bot termina aqui";
     case "wait_meeting": return `Até ${fmtDuration(s.seconds)} ${s.when === "before" ? "antes" : "depois"} do início da reunião`;
     case "meeting_status": return `Espera o time marcar em Agenda → Reuniões (até ${fmtDuration(s.timeoutSeconds || 24 * 3600)} depois do fim)`;
+    case "wait_confirm": return `Espera a pessoa confirmar até ${fmtDuration(s.seconds)} antes da reunião`;
     case "wait_booking": {
       const n = s.reminders?.length ?? 0;
       return `Espera a pessoa agendar por até ${fmtDuration(s.timeoutSeconds || 2 * 86400)}${n ? ` (${n} lembrete${n > 1 ? "s" : ""})` : ""}`;
@@ -343,6 +346,20 @@ export function StepFields({ step, set, templates, tplError, stages, onAddButton
           <p className="text-[11px] text-muted-foreground">
             Se a reunião for remarcada, a espera passa a valer para o novo horário; se for cancelada, o bot para.
             Quando o horário já passou ao chegar aqui (reunião marcada em cima da hora), segue por "Horário já passou" e pula o lembrete.
+          </p>
+        </>
+      )}
+
+      {step.type === "wait_confirm" && (
+        <>
+          <div className="flex items-center gap-2 text-xs text-gray-500 flex-wrap">
+            <span>Esperar a confirmação até</span>
+            <DurationInput seconds={step.seconds} onChange={(seconds) => set({ seconds })} />
+            <span>antes da reunião</span>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Use logo depois da mensagem que pede a confirmação. Entende os botões e respostas como &quot;sim&quot;, &quot;confirmo&quot; ou &quot;preciso remarcar&quot;;
+            qualquer outra mensagem continua esperando. Se ninguém confirmar no prazo, segue por &quot;Não confirmou&quot; (ligue a um aviso para o time).
           </p>
         </>
       )}

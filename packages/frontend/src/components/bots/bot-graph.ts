@@ -59,6 +59,11 @@ export function outputsOf(s: BotStep): Output[] {
     { handle: "noshow", kind: "other", label: "Não compareceu" },
     { handle: "timeout", kind: "timeout", label: "Ninguém marcou" },
   ];
+  if (s.type === "wait_confirm") return [
+    { handle: "confirm", kind: "reply", label: "Confirmou" },
+    { handle: "decline", kind: "other", label: "Quer remarcar ou não vai" },
+    { handle: "timeout", kind: "timeout", label: "Não confirmou" },
+  ];
   if (s.type === "wait_booking") return [
     { handle: "booked", kind: "reply", label: "Agendou" },
     { handle: "reply", kind: "other", label: "Escreveu" },
@@ -120,6 +125,10 @@ export function toGraph(actions: BotStep[]): BotGraph {
       set(id, "done", resolve(s.onDone, i), !s.onDone);
       set(id, "noshow", resolve(s.onNoShow, i), !s.onNoShow);
       set(id, "timeout", s.onTimeout ? resolve(s.onTimeout, i) : null, !s.onTimeout);
+    } else if (s.type === "wait_confirm") {
+      set(id, "confirm", resolve(s.onConfirm, i), !s.onConfirm);
+      set(id, "decline", resolve(s.onDecline, i), !s.onDecline);
+      set(id, "timeout", s.onTimeout ? resolve(s.onTimeout, i) : null, !s.onTimeout);
     } else if (s.type === "wait_booking") {
       set(id, "booked", resolve(s.onBooked, i), !s.onBooked);
       set(id, "reply", s.onReply ? resolve(s.onReply, i) : null, !s.onReply);
@@ -141,7 +150,7 @@ export function toGraph(actions: BotStep[]): BotGraph {
 function bare(s: BotStep): BotStep {
   const c: any = { ...s };
   delete c.onReply; delete c.onTimeout; delete c.onOther; delete c.onKnown; delete c.onUnknown; delete c.target; delete c.pos;
-  delete c.onTime; delete c.onLate; delete c.onDone; delete c.onNoShow; delete c.onBooked; delete c.onPaid;
+  delete c.onTime; delete c.onLate; delete c.onDone; delete c.onNoShow; delete c.onBooked; delete c.onPaid; delete c.onConfirm; delete c.onDecline;
   if (s.type === "send_buttons" || (s.type === "wait_reply" && s.buttons)) c.buttons = s.buttons!.map((b) => ({ title: b.title }));
   return c as BotStep;
 }
@@ -213,6 +222,10 @@ export function toSteps(g: BotGraph, posOf: (id: string) => { x: number; y: numb
     } else if (s.type === "meeting_status") {
       put("onDone", branch("done"));
       put("onNoShow", branch("noshow"));
+      put("onTimeout", timeout("timeout"));
+    } else if (s.type === "wait_confirm") {
+      put("onConfirm", branch("confirm"));
+      put("onDecline", branch("decline"));
       put("onTimeout", timeout("timeout"));
     } else if (s.type === "wait_booking") {
       put("onBooked", branch("booked"));
@@ -353,7 +366,7 @@ export function toStepsStable(g: BotGraph, saved: BotStep[]): BotStep[] {
 
   const fields = (s: BotStep): BotStep => {
     const c: any = { ...s };
-    for (const k of ["onReply", "onTimeout", "onOther", "onKnown", "onUnknown", "target", "pos", "onTime", "onLate", "onDone", "onNoShow", "onBooked", "onPaid", "onOff"]) delete c[k];
+    for (const k of ["onReply", "onTimeout", "onOther", "onKnown", "onUnknown", "target", "pos", "onTime", "onLate", "onDone", "onNoShow", "onBooked", "onPaid", "onOff", "onConfirm", "onDecline"]) delete c[k];
     const put = (k: string, v: string | undefined) => { if (v) c[k] = v; };
     const btns = (bs: { title: string }[]) => bs.map((b, i) => ({ title: b.title, goto: branch(s, `b${i}`) }));
     if (s.type === "wait_reply") {
@@ -366,6 +379,7 @@ export function toStepsStable(g: BotGraph, saved: BotStep[]): BotStep[] {
     } else if (s.type === "ai_on") put("onOff", opt(s, "off"));
     else if (s.type === "wait_meeting") { put("onTime", branch(s, "time")); put("onLate", branch(s, "late")); }
     else if (s.type === "meeting_status") { put("onDone", branch(s, "done")); put("onNoShow", branch(s, "noshow")); put("onTimeout", opt(s, "timeout")); }
+    else if (s.type === "wait_confirm") { put("onConfirm", branch(s, "confirm")); put("onDecline", branch(s, "decline")); put("onTimeout", opt(s, "timeout")); }
     else if (s.type === "wait_booking") { put("onBooked", branch(s, "booked")); put("onReply", opt(s, "reply")); put("onTimeout", opt(s, "timeout")); }
     else if (s.type === "wait_payment") { put("onPaid", branch(s, "paid")); put("onReply", opt(s, "reply")); put("onTimeout", opt(s, "timeout")); }
     else if (s.type === "send_buttons") { c.buttons = btns(s.buttons); put("onOther", branch(s, "other")); put("onTimeout", opt(s, "timeout")); }
